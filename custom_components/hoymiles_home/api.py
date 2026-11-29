@@ -28,6 +28,7 @@ from .battery import (
     soc_setting_candidates,
 )
 from .const import (
+    STATION_COMMAND_URL, STATION_COMMAND_STATUS_URL,
     AUTH_BASE_URL,
     AUTH_BASE_URLS,
     BATTERY_CONFIG_URL,
@@ -199,7 +200,7 @@ class HoymilesHomeClient:
     def _cloud_stage(self, url, payload=None):
         return request_stage(url, payload, self._live_uri)
 
-    async def _json(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _json(self, url: str, payload: dict[str, Any], *, guard=None) -> dict[str, Any]:
         if not self.supports_home_features:
             # Verified read-only subset; never reuse Home commands with this token.
             allowed = {
@@ -226,6 +227,8 @@ class HoymilesHomeClient:
         try:
             for hop in range(2):
                 async with self.runtime.request():
+                    if guard is not None:
+                        guard()
                     async with self._session.post(
                         url,
                         json=payload,
@@ -1212,6 +1215,48 @@ class HoymilesHomeClient:
         result = self._unwrap(response)
         if result is False:
             raise HoymilesConnectionError("Battery configuration was rejected")
+
+    async def async_battery_sleep_command(self, serial, sleep, *, guard):
+        """One app PUT command, confirmed by PUT status, never a settings write.
+
+        Android BMSBleCloudMoreSettingActivity uses the controller serial for
+        BOTH addresses and omits data. There is no evidenced sleep-state read.
+        """
+        if (not self.supports_home_features or type(sleep) is not bool
+                or not isinstance(serial, str) or not re.fullmatch(r"[0-9A-Fa-f]{12,24}", serial)
+                or len(set(serial.lower())) == 1 and serial[0].lower() in "0f"):
+            raise HoymilesSettingsError("no_unique_target", "Invalid battery command target")
+        guard()
+        await self.async_ensure_login()
+        guard()
+        job = self._unwrap(await self._json(
+            STATION_COMMAND_URL,
+            {"action": 86 if sleep else 85, "dev_sn": serial, "dtu_sn": serial},
+            guard=guard,
+        ))
+        if (type(job) not in (str, int) or type(job) is int and job <= 0
+                or not str(job).strip() or str(job) != str(job).strip()
+                or any(ord(char) < 32 or ord(char) == 127 for char in str(job))
+                or len(str(job)) > 256):
+            raise HoymilesSettingsError("invalid_command_id", "Battery command returned no id")
+        for _ in range(BATTERY_SETTINGS_MAX_POLLS):
+            await asyncio.sleep(BATTERY_SETTINGS_POLL_INTERVAL)
+            guard()
+            status = self._unwrap(await self._json(
+                STATION_COMMAND_STATUS_URL, {"id": str(job)}, guard=guard,
+            ))
+            if isinstance(status, str):
+                status = _decode_json(status)
+            code = setting_integer(status.get("code"), 4) if isinstance(status, dict) else None
+            if code is None:
+                raise HoymilesSettingsError("invalid_settings", "Invalid battery command status", status)
+            if code == 2:
+                continue
+            if code != 0:
+                raise HoymilesSettingsError("command_failed", "Battery command was not confirmed", status)
+            guard()
+            return
+        raise HoymilesConnectionError("Battery command confirmation timed out; check the app before trying again")
 
     async def async_output_power_settings(self, station_id):
         """Select the output action only from an explicit phase response."""

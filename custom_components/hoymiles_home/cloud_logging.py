@@ -5,6 +5,7 @@ import logging
 from .const import (
     AUTH_BASE_URLS, DATA_BASE_URL, STATION_SETTING_READ_URL,
     STATION_SETTING_STATUS_URL, STATION_SETTING_WRITE_URL,
+    STATION_COMMAND_URL, STATION_COMMAND_STATUS_URL,
 )
 from .errors import HoymilesAuthError, HoymilesConnectionError, HoymilesRateLimitError
 from .telemetry import number
@@ -40,6 +41,8 @@ _KNOWN_STAGES.update({
     f"{DATA_BASE_URL}/pvm/api/0/station/get_sd_uri": "live_uri_web",
     f"{DATA_BASE_URL}/pvm-ctl/api/0/dev/setting/status": "device_settings_status",
     STATION_SETTING_STATUS_URL: "station_settings_status",
+    STATION_COMMAND_URL: "battery_sleep_command",
+    STATION_COMMAND_STATUS_URL: "battery_sleep_status",
     f"{DATA_BASE_URL}/pvmc/api/0/station/phase/type_s_c": "output_phase_lookup",
 })
 _SETTING_STAGES = {

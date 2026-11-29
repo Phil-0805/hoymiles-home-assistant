@@ -27,6 +27,7 @@ from .api import HoymilesAuthError, HoymilesConnectionError, HoymilesHomeClient
 from .const import CONF_BATTERY_CONTROLS, CONF_DEVICE_CONTROLS, CONF_BATTERY_TEMPERATURES, CONF_INVERTER_DETAILS, CONF_STATION_ID, CONF_STATION_TIMEZONE, DOMAIN
 from .telemetry import PV_POWER_SOURCE, PV_POWER_SOURCES
 from .const import CONF_CLIENT_PROFILE, CLIENT_PROFILES
+from .const import CONF_SLEEP_CONTROLS
 from .const import CONF_HISTORY_INTERVAL, HISTORY_INTERVALS
 from .cloud_logging import log_failure
 
@@ -319,6 +320,10 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
                 default=self.config_entry.options.get(CONF_INVERTER_DETAILS, False),
             ): BooleanSelector(),
             vol.Optional(
+                CONF_SLEEP_CONTROLS,
+                default=self.config_entry.options.get(CONF_SLEEP_CONTROLS, False),
+            ): BooleanSelector(),
+            vol.Optional(
                 CONF_STATION_TIMEZONE,
                 default=self.config_entry.options.get(CONF_STATION_TIMEZONE, self.hass.config.time_zone),
             ): SelectSelector(SelectSelectorConfig(
@@ -326,7 +331,7 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
             )),
         }
         if self.config_entry.data.get(CONF_CLIENT_PROFILE) == "installer":
-            unsupported = {CONF_BATTERY_CONTROLS, CONF_DEVICE_CONTROLS, CONF_INVERTER_DETAILS}
+            unsupported = {CONF_BATTERY_CONTROLS, CONF_DEVICE_CONTROLS, CONF_INVERTER_DETAILS, CONF_SLEEP_CONTROLS}
             schema = {key: value for key, value in schema.items() if key.schema not in unsupported}
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 

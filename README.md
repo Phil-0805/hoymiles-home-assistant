@@ -101,11 +101,17 @@ Under **Settings → Devices & services → Hoymiles S-Miles Home → Configure*
 | --- | --- |
 | **Allow battery controls** | Battery mode, reserve SOC, separate charge/discharge cutoffs and supported output-power settings |
 | **Allow device controls** | Heating permission, LED and display settings |
+| **Allow AC battery wake and sleep commands (beta)** | From v0.6.2b7: two separate buttons for exactly one identified AC battery controller; Home profile |
 | **Additional inverter telemetry (beta)** | Optional inverter temperature, frequency and AC voltage where available |
 
 Write controls are disabled by default. Changes read current settings first,
 preserve related values and verify the result by readback. Check the app after
 a change and avoid simultaneous app/HA edits.
+
+The separately enabled [sleep/wake buttons](docs/battery-sleep-wake.md)
+(from beta v0.6.2b7) freshly validate the controller before sending one command
+and confirming its cloud job status. They do not measure an ongoing sleep state.
+The app warns that sleep stops energy input/output and can interrupt off-grid supply.
 
 - **Reserve SOC and discharge cutoff are separate settings.** See
   [battery cutoff details](docs/battery-charge-limit.md).

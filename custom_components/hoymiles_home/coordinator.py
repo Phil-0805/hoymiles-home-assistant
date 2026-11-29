@@ -22,6 +22,7 @@ from .api import (
 )
 from .battery_telemetry import BatteryTelemetryPoller
 from .device_settings import DeviceSettings, read_retry_delay
+from .sleep_controls import BatterySleepControls
 from .output_power import OutputPowerSettings
 from .battery import battery_settings_confirmed, writable_modes
 from .const import (
@@ -55,7 +56,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         pv_power_source: str = "auto",
         inverter_details: bool = False, station_timezone: tzinfo | None = None,
         battery_temperatures: bool = False, battery_controls: bool = False,
-        device_controls: bool = False,
+        device_controls: bool = False, sleep_controls: bool = False,
     ) -> None:
         super().__init__(
             hass,
@@ -64,6 +65,8 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=LIVE_MIN_INTERVAL,
         )
         self.home_features = getattr(client, "supports_home_features", True) is not False
+        self.sleep_controls = sleep_controls is True and self.home_features
+        self.battery_sleep = BatterySleepControls(self)
         self.station_only = getattr(client, "profile", "home") == "enduser"
         self.battery_controls = battery_controls is True and self.home_features
         self.client = client
@@ -179,6 +182,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_shutdown(self) -> None:
         """Cancel our background read before the entry is removed or reloaded."""
         self._stopped = True
+        await self.battery_sleep.async_shutdown()
         self._model_retry_at = None
         self._battery_read_retry_at = None
         if self._model_recovery_task and not self._model_recovery_task.done():

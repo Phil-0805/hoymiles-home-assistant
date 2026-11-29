@@ -50,6 +50,7 @@
     }
   },
   "exceptions": {
+    "battery_sleep_command_failed": {"message": "The battery command was not confirmed. Check the state in the S-Miles Home app before trying again."},
     "settings_refresh_wait": {"message": "Wait at least 30 seconds between manual settings refreshes."},
     "battery_setting_write_failed": {
       "message": "The battery setting could not be saved: {error}"
@@ -60,7 +61,9 @@
     }
   },
   "entity": {
-    "button": {"refresh_battery_settings": {"name": "Refresh battery settings"}, "refresh_output_power": {"name": "Refresh output power settings"}, "refresh_battery_cutoffs": {"name": "Refresh battery cutoffs"}, "refresh_device_settings": {"name": "Refresh heating and display settings"}},
+    "button": {
+      "battery_sleep": {"name": "Put battery to sleep"},
+      "battery_wake": {"name": "Wake battery"},"refresh_battery_settings": {"name": "Refresh battery settings"}, "refresh_output_power": {"name": "Refresh output power settings"}, "refresh_battery_cutoffs": {"name": "Refresh battery cutoffs"}, "refresh_device_settings": {"name": "Refresh heating and display settings"}},
     "sensor": {
       "pv_power_history": {"name": "PV power (history)"},
       "load_power_history": {"name": "Load power (history)"},
@@ -131,8 +134,9 @@
       },
       "init": {
         "title": "Station settings",
-        "description": "Compare the PV power sensor attributes pv and pv2 with the S-Miles Home app. Select another source only after confirming the match. Automatic preserves the existing behavior: pv2 when available, otherwise pv; zero is a valid value. This changes only the display in HA. Battery temperatures are read automatically at most every five minutes. Additional inverter telemetry is optional. Select the actual station timezone for daily boundaries and charts. Battery commands are disabled by default, including after an upgrade. Enable battery controls only if Home Assistant should change the mode, reserve SOC and separate charge/discharge cutoffs. Cutoffs and output power add reads every 30 minutes. Output power is bounded by the freshly reported maximum; the new control still needs device testing. Avoid simultaneous changes in the S-Miles Home app. Device controls additionally read heating and display settings every 30 minutes and are separately disabled by default. The heating switch permits automatic heating; it does not force the heater to run. Available lighting functions depend on the device. Optional history sensors publish sampled values. To reduce database rows, exclude their original sensors in Recorder and use history sensors for historical charts. Originals remain responsive; recording both does not save rows. Existing statistics are not transferred.",
+        "description": "Compare the PV power sensor attributes pv and pv2 with the S-Miles Home app. Select another source only after confirming the match. Automatic preserves the existing behavior: pv2 when available, otherwise pv; zero is a valid value. This changes only the display in HA. Battery temperatures are read automatically at most every five minutes. Additional inverter telemetry is optional. Select the actual station timezone for daily boundaries and charts. Battery commands are disabled by default, including after an upgrade. Enable battery controls only if Home Assistant should change the mode, reserve SOC and separate charge/discharge cutoffs. Cutoffs and output power add reads every 30 minutes. Output power is bounded by the freshly reported maximum; the new control still needs device testing. Avoid simultaneous changes in the S-Miles Home app. Device controls additionally read heating and display settings every 30 minutes and are separately disabled by default. The heating switch permits automatic heating; it does not force the heater to run. Available lighting functions depend on the device. Optional history sensors publish sampled values. To reduce database rows, exclude their original sensors in Recorder and use history sensors for historical charts. Originals remain responsive; recording both does not save rows. Existing statistics are not transferred. A separate wake/sleep permission creates two buttons for exactly one identified AC battery controller. According to the app, sleep stops power input and output, including off-grid supply. Only cloud command completion is confirmed, not a continuously measured sleep state. No additional periodic requests.",
         "data": {
+          "sleep_controls": "Allow AC battery wake and sleep commands (beta)",
           "device_controls": "Allow device controls (heating, light and display; beta)",
           "battery_controls": "Allow controls (battery mode, SOC and output power)",
           "pv_power_source": "PV power source",
