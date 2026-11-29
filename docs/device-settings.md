@@ -132,3 +132,11 @@ action-84/1532 output control; no values or automation calls are redirected.
 Dashboards or automations explicitly referencing the retired sensor need manual
 adjustment. This local change is planned for v0.6.0b1 instead of the previously
 discussed b10; the prerelease has not yet been published.
+
+## v0.6.2b7: separate AC battery sleep/wake permission
+
+[Sleep/wake buttons](battery-sleep-wake.md) have their own permission, disabled
+by default. Existing heating/display or battery-control opt-ins do not authorize
+these commands. There is no new periodic read or inferred sleep-state sensor.
+The app warns that sleep stops energy input/output, including off-grid supply.
+Included in v0.6.2b7; device confirmation remains pending.

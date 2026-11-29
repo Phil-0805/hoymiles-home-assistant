@@ -104,12 +104,18 @@ Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home → Konfig
 | --- | --- |
 | **Batteriesteuerung freigeben** | Batteriemodus, Reserve-SOC, getrennte Schlussstufen und unterstützte Ausgangsleistungseinstellungen |
 | **Gerätesteuerung freigeben** | Heizungsfreigabe, LED- und Displayeinstellungen |
+| **Aufwecken und Ruhezustand der AC-Batterie erlauben (Beta)** | Ab v0.6.2b7: zwei separate Buttons bei genau einem erkannten AC-Batteriecontroller; Home-Profil |
 | **Zusätzliche Wechselrichter-Messwerte (Beta)** | Optionale Wechselrichtertemperatur, Frequenz und AC-Spannung, soweit verfügbar |
 
 Schreibzugriffe sind standardmäßig deaktiviert. Änderungen lesen zuerst die
 aktuellen Einstellungen, erhalten zugehörige Werte und prüfen das Ergebnis durch
 Rücklesen. Nach einer Änderung die App kontrollieren; gleichzeitige Änderungen
 über App und HA vermeiden.
+
+Die separat freizugebenden [Sleep-/Wake-Buttons](docs/battery-sleep-wake.md)
+(ab Beta v0.6.2b7) prüfen vor dem einmaligen Befehl den Controller frisch und
+bestätigen den Cloud-Befehlsstatus. Ein dauerhafter Ruhezustand wird nicht gemessen.
+Ruhezustand stoppt laut App Energieeingang und -ausgang und kann die Inselversorgung unterbrechen.
 
 - **Reserve-SOC und Entladeschlussstufe sind getrennte Einstellungen.** Siehe
   [Details zu den Schlussstufen](docs/battery-charge-limit.md).

@@ -20,6 +20,7 @@ from .device_migration import (
 )
 from .telemetry import PV_POWER_SOURCE
 from .const import CONF_CLIENT_PROFILE
+from .const import CONF_SLEEP_CONTROLS
 from .const import HISTORY_FLUSH_SIGNAL
 
 
@@ -43,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass, client, entry.data[CONF_STATION_ID],
             battery_controls=entry.options.get(CONF_BATTERY_CONTROLS, False) is True,
             device_controls=entry.options.get(CONF_DEVICE_CONTROLS, False) is True,
+            sleep_controls=entry.options.get(CONF_SLEEP_CONTROLS, False) is True,
             pv_power_source=entry.options.get(PV_POWER_SOURCE, "auto"),
             battery_temperatures=True,
             inverter_details=entry.options.get(CONF_INVERTER_DETAILS, False),

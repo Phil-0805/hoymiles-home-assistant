@@ -266,3 +266,12 @@ account requests were performed by the agent. The correction is included in b9.
 On 2026-11-06 the affected reporter confirmed successful login and incoming
 values with b9. Data accuracy and screen presentation remain under review;
 this confirms that account's login/live connection, not every account or metric.
+
+## AC battery sleep/wake — 2026-11-29
+
+The app's cloud additional-settings screen uses action **85** for wake and
+**86** for sleep via `station_ctl/put_c`, confirmed through `put_status_c`.
+Both `dev_sn` and `dtu_sn` equal the selected controller SN; `data` and `sid` are
+omitted. This is a one-shot command, not a readable state setting. Do not reuse
+`write_c`, action 1026 or an extension battery's address for this function.
+See [sleep/wake source chain, hashes and local beta limits](battery-sleep-wake.md).

@@ -1,0 +1,75 @@
+# Issue #67: battery charge/discharge energy direction
+
+Review date: 2026-11-29. [Report](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67):
+integration 0.6.1, HIT-10L-G3S, Sluxer 30 kWh, firmware V01.05.02. The reporter
+expects approximately 6 kWh charged from the grid. Their screenshot shows
+37 Wh charged and 5975 Wh discharged. No account profile, diagnostics, current
+power/status fields or same-time official-app comparison are supplied.
+
+## Code findings
+
+The names and storage bindings are not swapped:
+
+- `sensor.py`: `battery_charge_energy_today` reads `battery_energy.charge_wh`;
+  `battery_discharge_energy_today` reads `battery_energy.discharge_wh`.
+  English/German translation keys have the corresponding names.
+- `coordinator.py::_update_battery_energy` integrates live power, not a cloud
+  daily-charge/discharge total. Only accepted consecutive samples no more than
+  one minute apart contribute. Daily reset follows the configured station
+  timezone. Restart restoration preserves each counter under its own key.
+- `energy.py::split_battery_power` uses explicit Home `brs` 1=charging,
+  2=discharging, 0=idle. This mapping has reported confirmation on WB/HiBattery
+  setups, not independently on this HIT/Sluxer installation. With missing or
+  unrecognized relay code the existing fallback uses positive battery power as
+  charging, negative as discharging. A model's different signed-power convention
+  could therefore affect both power sensors and integrated energy, not just names.
+- Enduser ES data takes a different path: `enduser.py::parse_live` derives sign
+  from explicit flow nodes, battery=2, `o`=source / `i`=destination, and does not
+  synthesize a Home relay code. Battery inflow becomes positive charging power.
+  Installer currently retains the existing generic live interpretation; it does
+  not use the Enduser ES adapter. The reporter's selected profile is unknown.
+
+A synthetic check exercised the current adapter -> coordinator integration ->
+sensor-description value chain with sixty one-minute intervals at 6000 W.
+Enduser grid-to-battery and Home charging relay each produced 6000 Wh **charged**
+and 0 Wh discharged; the opposite directions produced 0 / 6000 Wh. No cloud
+connection, physical device test or reproduction of the reporter's payload was
+performed. This verifies known paths, not the affected hardware's direction.
+
+## Current manufacturer cross-check
+
+The fresh public [web entry](https://global.hoymiles.com/website/) and its
+`index-Bjf1_zz4.js` route table, already recorded in
+[sleep/wake provenance](battery-sleep-wake.md), import
+`index-afhbkBkd.js` for `/plant/detail/:id`.
+Downloaded from `https://static.hoymiles.com/cdncache/website/js/` on 2026-11-29;
+SHA-256 `9d5eb48351437dff7b2aed952dd4f8ba793d47a9e46e894cb7b67580b7a24bf7`.
+
+Its flow UI maps live `o/i` to source/destination edges, and battery display uses
+`es.bp`. The energy Sankey labels `bms_in` as `plant.toBattery`, `bms_out` as
+`plant.fromBattery`. This is consistent with the existing Enduser flow adapter
+and the earlier Android trace in [Enduser protocol](enduser-app-protocol.md).
+It does not establish which live schema or relay/sign convention this reporter's
+account delivers. No account-specific URLs or commands were requested.
+
+## Beta decision and missing evidence
+
+No global label, sign, relay-code or historical-statistics swap is justified.
+No runtime change for #67 has been made. Keep this investigation separate from
+the sleep/wake implementation and from confirmed WB/HiBattery behavior.
+A profile/model-specific correction needs the affected account's evidence first:
+
+1. Selected integration account profile: Home, Installer or Enduser.
+2. Fresh integration diagnostics during a clearly identified charging interval,
+   plus the simultaneous HA **battery power**, **charge power** and **discharge
+   power** readings. Use the official diagnostics export; do not request a raw
+   authenticated capture, credentials, token or signed live URL.
+3. The same-time official app's charging/discharging indication and power, and
+   whether HA was running throughout the reported charging period. Confirm the
+   station timezone and when these locally integrated counters started/reset.
+
+Do not infer an actual 6 kWh measurement from the screenshot or silently rewrite
+existing Recorder/energy statistics. If evidence establishes a direction mismatch,
+fix the relevant adapter and regression-test both power and energy, missing and
+ambiguous direction, continuity/freshness and preservation of other profiles.
+No issue comment was posted or issue closed during this review.

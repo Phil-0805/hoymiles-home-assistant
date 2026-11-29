@@ -50,6 +50,7 @@
     }
   },
   "exceptions": {
+    "battery_sleep_command_failed": {"message": "Der Batteriebefehl wurde nicht bestätigt. Prüfe den Zustand in der S-Miles Home App, bevor du es erneut versuchst."},
     "settings_refresh_wait": {"message": "Bitte warte mindestens 30 Sekunden zwischen manuellen Aktualisierungen."},
     "battery_setting_write_failed": {
       "message": "Die Batterieeinstellung konnte nicht gespeichert werden: {error}"
@@ -60,7 +61,9 @@
     }
   },
   "entity": {
-    "button": {"refresh_battery_settings": {"name": "Batterieeinstellungen aktualisieren"}, "refresh_output_power": {"name": "Ausgangsleistung aktualisieren"}, "refresh_battery_cutoffs": {"name": "Lade-/Entladeschluss aktualisieren"}, "refresh_device_settings": {"name": "Heizungs- und Displayeinstellungen aktualisieren"}},
+    "button": {
+      "battery_sleep": {"name": "Batterie in Ruhezustand versetzen"},
+      "battery_wake": {"name": "Batterie aufwecken"},"refresh_battery_settings": {"name": "Batterieeinstellungen aktualisieren"}, "refresh_output_power": {"name": "Ausgangsleistung aktualisieren"}, "refresh_battery_cutoffs": {"name": "Lade-/Entladeschluss aktualisieren"}, "refresh_device_settings": {"name": "Heizungs- und Displayeinstellungen aktualisieren"}},
     "sensor": {
       "pv_power_history": {"name": "PV-Leistung (Historie)"},
       "load_power_history": {"name": "Hausverbrauch (Historie)"},
@@ -131,8 +134,9 @@
       },
       "init": {
         "title": "Anlageneinstellungen",
-        "description": "Vergleiche die Attribute pv und pv2 des Sensors PV-Leistung mit der S-Miles-Home-App. Wähle eine andere Quelle nur, wenn der Vergleich das bestätigt. Automatisch behält das bisherige Verhalten bei: pv2, falls verfügbar, sonst pv; auch 0 ist ein gültiger Wert. Die Auswahl ändert nur die Anzeige in HA. Batterietemperaturen werden automatisch höchstens alle fünf Minuten gelesen. Zusätzliche Wechselrichterwerte sind optional. Wähle die tatsächliche Zeitzone der Anlage für Tagesgrenzen und Diagramme. Batteriebefehle sind standardmäßig gesperrt, auch nach einem Update. Aktiviere die Batteriesteuerung nur, wenn Home Assistant Modus, Reserve-SOC und die separaten Lade-/Entladeschlussstufen ändern darf. Schlussstufen und Ausgangsleistung werden zusätzlich alle 30 Minuten gelesen. Die Ausgangsleistung ist auf den frisch gemeldeten Höchstwert begrenzt; die neue Steuerung benötigt noch einen Gerätetest. Gleichzeitige Änderungen in der S-Miles-Home-App vermeiden. Gerätesteuerung liest zusätzlich Heizungs- und Displayeinstellungen alle 30 Minuten. Sie ist separat standardmäßig gesperrt. Der Heizungsschalter erlaubt das automatische Heizen; er erzwingt keinen laufenden Heizbetrieb. Je nach Gerät sind nicht alle Lichtfunktionen verfügbar. Optionale Historien-Sensoren behalten nur Stichproben. Zur Datenbankentlastung die zugehörigen Originalsensoren gezielt im Recorder ausschließen und für Verlaufsgrafiken die Historien-Sensoren verwenden. Die Originale bleiben schnell; beide aufzuzeichnen spart keine Einträge. Bestehende Statistik wird nicht übertragen.",
+        "description": "Vergleiche die Attribute pv und pv2 des Sensors PV-Leistung mit der S-Miles-Home-App. Wähle eine andere Quelle nur, wenn der Vergleich das bestätigt. Automatisch behält das bisherige Verhalten bei: pv2, falls verfügbar, sonst pv; auch 0 ist ein gültiger Wert. Die Auswahl ändert nur die Anzeige in HA. Batterietemperaturen werden automatisch höchstens alle fünf Minuten gelesen. Zusätzliche Wechselrichterwerte sind optional. Wähle die tatsächliche Zeitzone der Anlage für Tagesgrenzen und Diagramme. Batteriebefehle sind standardmäßig gesperrt, auch nach einem Update. Aktiviere die Batteriesteuerung nur, wenn Home Assistant Modus, Reserve-SOC und die separaten Lade-/Entladeschlussstufen ändern darf. Schlussstufen und Ausgangsleistung werden zusätzlich alle 30 Minuten gelesen. Die Ausgangsleistung ist auf den frisch gemeldeten Höchstwert begrenzt; die neue Steuerung benötigt noch einen Gerätetest. Gleichzeitige Änderungen in der S-Miles-Home-App vermeiden. Gerätesteuerung liest zusätzlich Heizungs- und Displayeinstellungen alle 30 Minuten. Sie ist separat standardmäßig gesperrt. Der Heizungsschalter erlaubt das automatische Heizen; er erzwingt keinen laufenden Heizbetrieb. Je nach Gerät sind nicht alle Lichtfunktionen verfügbar. Optionale Historien-Sensoren behalten nur Stichproben. Zur Datenbankentlastung die zugehörigen Originalsensoren gezielt im Recorder ausschließen und für Verlaufsgrafiken die Historien-Sensoren verwenden. Die Originale bleiben schnell; beide aufzuzeichnen spart keine Einträge. Bestehende Statistik wird nicht übertragen. Die separate Freigabe für Aufwecken/Ruhezustand erstellt zwei Buttons für genau einen erkannten AC-Batteriecontroller. Ruhezustand stoppt laut App Energieeingang und -ausgang, einschließlich Inselversorgung. Bestätigt wird nur der Cloud-Befehlsstatus, kein dauerhaft gemessener Ruhezustand. Keine zusätzlichen regelmäßigen Abrufe.",
         "data": {
+          "sleep_controls": "Aufwecken und Ruhezustand der AC-Batterie erlauben (Beta)",
           "device_controls": "Gerätesteuerung freigeben (Heizung, Licht und Display; Beta)",
           "battery_controls": "Steuerung freigeben (Batteriemodus, SOC und Ausgangsleistung)",
           "pv_power_source": "Quelle der PV-Leistung",
