@@ -14,6 +14,7 @@ from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.button import HoymilesBatterySleepButton, async_setup_entry
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.const import DOMAIN, STATION_COMMAND_URL, STATION_COMMAND_STATUS_URL
+from custom_components.hoymiles_home.diagnostics import async_get_config_entry_diagnostics
 from custom_components.hoymiles_home.errors import HoymilesConnectionError, HoymilesAuthError, HoymilesRateLimitError
 from custom_components.hoymiles_home.sleep_controls import sleep_target
 
@@ -56,6 +57,46 @@ def test_null_leaf_children_are_absent_topology_not_another_controller():
     tree[0]['children'][0]['children'] = None
     assert sleep_target(tree, 123) == SERIAL
     assert sleep_target([{**TREE[0], 'children': None, 'station_id': 123}], 123) == SERIAL
+
+
+async def test_home_devices_tree_enables_buttons_and_confirms_same_controller(controls):
+    c, api = controls
+    c.device_tree = [{'type': 1, 'devices': [
+        {'type': 12, 'sn': SERIAL, 'devices': [{'type': 10, 'sn': 'ABCDEF000003'}]},
+    ]}]
+    api.async_device_tree.return_value = deepcopy(c.device_tree)
+    wake = HoymilesBatterySleepButton(c, ENTRY, sleep=False)
+    sleep = HoymilesBatterySleepButton(c, ENTRY, sleep=True)
+    assert wake.available and sleep.available
+    api.async_device_tree.assert_not_awaited()
+    await wake.async_press()
+    api.async_device_tree.assert_awaited_once_with(123)
+    assert api.async_battery_sleep_command.await_args.args == (SERIAL, False)
+
+
+@pytest.mark.parametrize(('tree', 'reason'), [
+    ([], 'empty_tree'),
+    ([{'type': 1, 'metadata': TREE}], 'no_controller'),
+    ([{'type': 1, 'children': TREE, 'devices': TREE}], 'multiple_controllers'),
+    ([{'type': 1, 'children': TREE, 'devices': [{'type': 12, 'sn': 'ABCDEF000004'}]}],
+     'multiple_controllers'),
+    ([{'type': 1, 'children': TREE, 'devices': {'sn': SERIAL}}], 'invalid_tree'),
+    ([{'type': 1, 'devices': [{**TREE[0], 'sid': 456}]}], 'station_mismatch'),
+    ([{'type': 1, 'devices': [{**TREE[0], 'type': '12'}]}], 'invalid_device_type'),
+    ([{'type': 1, 'devices': [{**TREE[0], 'sn': 'bad/address'}]}], 'invalid_controller_address'),
+])
+async def test_sleep_diagnostics_explain_unavailable_without_addresses(controls, hass, tree, reason):
+    c, api = controls
+    c.device_tree = tree
+    hass.data.setdefault(DOMAIN, {})[ENTRY.entry_id] = c
+    diagnostics = await async_get_config_entry_diagnostics(hass, ENTRY)
+    assert diagnostics['battery_sleep'] == {'status': reason}
+    assert SERIAL not in str(diagnostics)
+    assert not HoymilesBatterySleepButton(c, ENTRY, sleep=False).available
+    with pytest.raises(HoymilesConnectionError):
+        await c.battery_sleep.async_command(False)
+    api.async_device_tree.assert_not_awaited()
+    api.async_battery_sleep_command.assert_not_awaited()
 
 
 @pytest.mark.parametrize('sleep,action', [(True, 86), (False, 85)])

@@ -39,29 +39,45 @@ def normalize_tree(tree):
     return result
 
 
-def _direction(flows, node):
-    """Return +1 for inflow, -1 for outflow; ambiguous/missing stays unknown."""
+FLOW_DIRECTIONS = {"in": 1, "out": -1}
+FLOW_STATES = frozenset(FLOW_DIRECTIONS) | {
+    "missing", "invalid", "unknown_node", "no_edge", "bidirectional",
+}
+POWER_SIGNS = frozenset({"positive", "negative", "zero", "missing", "invalid"})
+
+
+def _flow_state(flows, node):
+    """Classify direction without retaining any credentials or cloud payload."""
+    if flows is None:
+        return "missing"
     if not isinstance(flows, list) or len(flows) > 100:
-        return None
+        return "invalid"
     incoming = outgoing = False
     for flow in flows:
         if not isinstance(flow, dict):
-            return None
+            return "invalid"
         source, destination = flow.get("o"), flow.get("i")
         if (type(source) is not int or type(destination) is not int
-                or source not in {1, 2, 4, 10, 50}
-                or destination not in {1, 2, 4, 10, 50}
                 or source == destination):
-            return None
+            return "invalid"
+        if source not in {1, 2, 4, 10, 50} or destination not in {1, 2, 4, 10, 50}:
+            return "unknown_node"
         incoming |= destination == node
         outgoing |= source == node
     if incoming == outgoing:
-        return None
-    return 1 if incoming else -1
+        return "bidirectional" if incoming else "no_edge"
+    return "in" if incoming else "out"
+
+
+def _power_sign(raw_value, power):
+    if power is None:
+        return "missing" if raw_value is None else "invalid"
+    if power == 0:
+        return "zero"
+    return "positive" if power > 0 else "negative"
 
 
 def _directed(value, direction):
-    value = number(value)
     if value == 0:
         return 0
     if value is None or direction is None:
@@ -93,14 +109,21 @@ def parse_live(payload, classification):
     if load is not None:
         result["power"]["load"] = abs(load)
     flows = payload.get("flow")
-    grid_direction = _direction(flows, 1)
+    grid_direction = FLOW_DIRECTIONS.get(_flow_state(flows, 1))
     # Canonical grid power: import positive, export negative.
-    grid = _directed(block.get("gp" if es else "grid"),
+    grid = _directed(number(block.get("gp" if es else "grid")),
                      -grid_direction if grid_direction is not None else None)
     if grid is not None:
         result["power"]["grid"] = grid
     if es:
-        battery = _directed(block.get("bp"), _direction(flows, 2))
+        battery_flow = _flow_state(flows, 2)
+        raw_battery = block.get("bp")
+        battery_power = number(raw_battery)
+        battery = _directed(battery_power, FLOW_DIRECTIONS.get(battery_flow))
+        result["_enduser_battery_direction"] = {
+            "flow": battery_flow,
+            "reported_power_sign": _power_sign(raw_battery, battery_power),
+        }
         if battery is not None:
             # Canonical battery power: charge positive, discharge negative.
             result["power"]["bat"] = battery
