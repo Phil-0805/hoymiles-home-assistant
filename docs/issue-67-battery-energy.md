@@ -73,3 +73,26 @@ existing Recorder/energy statistics. If evidence establishes a direction mismatc
 fix the relevant adapter and regression-test both power and energy, missing and
 ambiguous direction, continuity/freshness and preservation of other profiles.
 No issue comment was posted or issue closed during this review.
+
+## Follow-up after the reporter's screenshots
+
+[Jordan87 confirmed the Enduser profile](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7272951239).
+From about 15:00 to 16:00 the station reports Connected and SOC rises from 20%
+to roughly 38%. HA's discharge-power sensor shows about 6 kW through this
+period and the discharge counter rises accordingly. The mismatch is already
+present in the power sensor before integration into daily energy. A separate
+screenshot shows battery power, activity and both energy counters unavailable
+while the station remains connected and still reports SOC, PV and load.
+These screenshots do not show the source flow data or the official app's
+simultaneous direction.
+
+The standard diagnostic export now includes `battery.enduser_direction`.
+For a connected Enduser ES sample it reports the battery edge classification
+(`in`, `out`, `missing`, `no_edge`, `bidirectional`, `invalid` or
+`unknown_node`) and the sign of `es.bp` before direction normalization.
+The existing `battery.power` still reports normalized power. Together, these
+fields distinguish a sample where the adapter sees an outbound edge during
+charging from a sample whose nonzero power cannot be classified. They contain
+no raw edges, numeric node IDs or payload values. Direction normalization,
+energy integration and Recorder history keep their existing behavior pending
+a simultaneous app comparison and diagnostics from the affected setup.

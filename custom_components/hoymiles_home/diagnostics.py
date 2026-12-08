@@ -6,6 +6,7 @@ from homeassistant.core import HomeAssistant
 from .const import DOMAIN
 from .inverter import MODEL_DISCOVERY_REASONS, inverter_model, inverter_ports, standalone_hms_assessment
 from .battery import work_mode_upper_soc, writable_modes
+from .enduser import FLOW_STATES, POWER_SIGNS
 from .telemetry import battery_activity, live_power, number, pv_power_details, status_codes
 from .errors import SETTINGS_ERROR_REASONS, SETTINGS_DIAGNOSTIC_FIELDS
 
@@ -147,6 +148,11 @@ async def async_get_config_entry_diagnostics(
         getattr(coordinator, "device_tree", []), coordinator.inverters)
     standalone = target is not None
     profile = getattr(getattr(coordinator, "client", None), "profile", "home")
+    sleep_controls = getattr(coordinator, "battery_sleep", None)
+    direction = live.get("_enduser_battery_direction")
+    direction = direction if isinstance(direction, dict) else {}
+    flow = direction.get("flow")
+    power_sign = direction.get("reported_power_sign")
     return {
         "client_profile": profile if profile in {"home", "installer", "enduser"} else "unknown",
         "device_tree_required": profile != "enduser",
@@ -181,6 +187,9 @@ async def async_get_config_entry_diagnostics(
         },
         "pv_power": pv_power_details(data),
         "battery_cutoffs": _cutoff_diagnostics(getattr(coordinator, "cutoff_settings", None)),
+        "battery_sleep": {
+            "status": sleep_controls.availability_status() if sleep_controls is not None else "unavailable",
+        },
         "device_settings": _device_settings_diagnostics(getattr(coordinator, "device_settings", None)),
         "output_power_settings": _output_power_diagnostics(getattr(coordinator, "output_settings", None)),
         "battery": {
@@ -190,6 +199,10 @@ async def async_get_config_entry_diagnostics(
             "activity_from_brs": battery_activity(live) if profile != "enduser" else None,
             "activity": battery_activity(live),
             "activity_source": "enduser_flow" if profile == "enduser" else "brs",
+            "enduser_direction": {
+                "flow": flow if type(flow) is str and flow in FLOW_STATES else None,
+                "reported_power_sign": power_sign if type(power_sign) is str and power_sign in POWER_SIGNS else None,
+            } if profile == "enduser" else None,
             "direction_mapping_verified_on": ("Enduser Android flow mapping; device comparison pending"
                                               if profile == "enduser" else "HMS-2000-4WB, HiBattery 4020-X"),
             "other_status_meanings": "unverified",

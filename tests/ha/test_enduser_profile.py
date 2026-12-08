@@ -238,6 +238,31 @@ def test_directions_are_explicit_and_ambiguous_flow_never_becomes_idle(flows, ba
         assert battery_activity(live) is None
 
 
+@pytest.mark.parametrize("flow,raw_power,expected_flow,expected_sign,expected_power", [
+    ([{"o": 1, "i": 2}], "-6000", "in", "negative", 6000),
+    ([{"o": 2, "i": 1}], "6000", "out", "positive", -6000),
+    (None, "6000", "missing", "positive", None),
+    ([], "6000", "no_edge", "positive", None),
+    ([{"o": 1, "i": 2}, {"o": 2, "i": 10}], "6000", "bidirectional", "positive", None),
+    ([{"o": 999, "i": 2}], "6000", "unknown_node", "positive", None),
+    ([{"o": SECRET, "i": 2}], "6000", "invalid", "positive", None),
+    ([], SECRET, "no_edge", "invalid", None),
+    ([], None, "no_edge", "missing", None),
+    ([], 0, "no_edge", "zero", 0),
+])
+def test_enduser_battery_direction_diagnostics_preserve_power_behavior(
+    flow, raw_power, expected_flow, expected_sign, expected_power,
+):
+    payload = es(flow=flow)
+    payload["es"]["bp"] = raw_power
+    live = parse_live(payload, 5)
+    assert live["power"].get("bat") == expected_power
+    assert live["_enduser_battery_direction"] == {
+        "flow": expected_flow, "reported_power_sign": expected_sign,
+    }
+    assert SECRET not in json.dumps(live)
+
+
 @pytest.mark.parametrize("bad", [None, True, "nan", "inf", {}, []])
 def test_bad_field_is_absent_without_discarding_valid_sibling(bad):
     live = parse_live(es(es={"pp": bad, "gp": 0, "lp": "100", "bp": bad}, soc=bad), 5)
@@ -368,6 +393,10 @@ async def test_coordinator_publishes_es_sensors_and_never_starts_home_readers(ha
         hass.data.setdefault(DOMAIN, {})["synthetic"] = coordinator
         diagnostic = await async_get_config_entry_diagnostics(hass, SimpleNamespace(entry_id="synthetic"))
         assert diagnostic["client_profile"] == "enduser" and diagnostic["live_schema"] == "es"
+        assert diagnostic["battery"]["enduser_direction"] == {
+            "flow": "in", "reported_power_sign": "positive",
+        }
+        assert diagnostic["battery_sleep"] == {"status": "unsupported_profile"}
         assert SECRET not in json.dumps(diagnostic)
     finally:
         for entity in entities:

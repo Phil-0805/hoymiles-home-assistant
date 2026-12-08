@@ -118,6 +118,24 @@ protocol summary and synthetic tests are tracked. Automated tests establish the
 transport and safeguards; app comparison and physical behavior on the reporter's
 setup remain to be confirmed in a beta.
 
+## Follow-up after v0.6.2b7
+
+[The reporter](https://github.com/Phil-0805/hoymiles-home-assistant/issues/65#issuecomment-7443071537)
+sees both buttons but cannot press them. b7's target selection walks only
+`children`. The [existing Android tree trace](b9-daylight-investigation.md#home-topology)
+documents the Home `DevicesDTO.devices` branch used by `select_device_c`. A
+synthetic Home tree with one controller under `devices` reproduces the disabled
+buttons in b7. The follow-up walks both documented branches and still requires
+exactly one valid controller across the entire tree. The 4020-S extension
+remains ineligible, and repeated controller entries, differing station IDs
+and malformed branches fail closed. Both the local and fresh preflight tree
+checks use this selector.
+
+The standard diagnostics now include `battery_sleep.status`, a fixed reason
+such as `no_controller`, `multiple_controllers`, `invalid_controller_address`
+or `ready`. The export contains neither the tree nor controller addresses.
+Frank's exact tree layout and the effect on his installation remain unverified.
+
 ## Beta check
 
 Enable the separate option and verify the two buttons appear for the main AC
