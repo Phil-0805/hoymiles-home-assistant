@@ -348,8 +348,8 @@ async def test_real_ha_state_is_unavailable_when_current_temperature_expires(has
         await coordinator.async_shutdown()
 
 
-async def test_missing_uri_is_info_deduplicated_and_recovery_rearms_episode(caplog):
-    caplog.set_level(logging.INFO)
+async def test_missing_uri_debug_is_deduplicated_and_recovery_rearms_episode(caplog):
+    caplog.set_level(logging.DEBUG, logger="custom_components.hoymiles_home.cloud_logging")
     api = HoymilesHomeClient(MagicMock(), "synthetic@example.invalid", "synthetic")
     missing = {"status": 0, "data": {"uri": ""}, "message": "PRIVATE"}
     api._json = AsyncMock(side_effect=[missing, missing, missing, missing,
@@ -364,5 +364,6 @@ async def test_missing_uri_is_info_deduplicated_and_recovery_rearms_episode(capl
         await api._get_live_uri(123)
     assert caplog.text.count("stage=live_uri_mobile reason=missing_uri") == 2
     assert "Cloud live address recovered" in caplog.text
-    assert not any(record.levelno >= logging.WARNING for record in caplog.records)
+    assert not any(record.levelno >= logging.INFO for record in caplog.records
+                   if record.name.endswith(".cloud_logging"))
     assert "PRIVATE" not in caplog.text

@@ -96,3 +96,27 @@ charging from a sample whose nonzero power cannot be classified. They contain
 no raw edges, numeric node IDs or payload values. Direction normalization,
 energy integration and Recorder history keep their existing behavior pending
 a simultaneous app comparison and diagnostics from the affected setup.
+
+## b9 diagnostics and b10 daily totals correction
+
+In the [charging comparison](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7565440853),
+the Hoymiles portal shows Force Charge Mode, 999 W and 28% SOC. The b9 export
+has the Enduser ES schema, the same power magnitude and SOC, a positive raw
+battery power sign, and an outbound edge according to the adapter. The
+normalized value is −999 W. The HA chart also shows negative grid power during
+portal-reported grid import. The available evidence confirms the direction
+mismatch during charging on this installation. A sample during confirmed
+discharge is still needed to establish the mapping in both directions.
+
+The [export after charging stopped](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7565500697)
+still has live station data and SOC. The raw battery power is positive and the
+adapter finds no battery edge. The instantaneous battery sensors lack a
+direction and become unavailable.
+
+b10 keeps the already calculated Enduser battery totals visible
+during this gap while the station remains connected and the totals belong to its
+current local day. The first valid battery power sample establishes that day's
+counters. A saved same-day observation marker supports restart during a gap.
+An older saved total is retained internally and becomes visible on the next
+valid battery sample. The integration stops accumulating through the gap and
+waits for two consecutive valid samples before adding energy again.

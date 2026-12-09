@@ -56,9 +56,10 @@ ENDUSER_SENSOR_KEYS = {
     "load_energy_today", "battery_charge_energy_today", "battery_discharge_energy_today",
     "today_energy", "month_energy", "year_energy", "total_energy",
 }
-HISTORY_ENERGY_KEYS = {
-    "load_energy_today", "battery_charge_energy_today", "battery_discharge_energy_today",
+BATTERY_ENERGY_KEYS = {
+    "battery_charge_energy_today", "battery_discharge_energy_today",
 }
+HISTORY_ENERGY_KEYS = BATTERY_ENERGY_KEYS | {"load_energy_today"}
 HISTORY_SENSOR_KEYS = HISTORY_ENERGY_KEYS | {
     "pv_power", "load_power", "grid_power", "battery_power",
     "battery_charge_power", "battery_discharge_power",
@@ -397,24 +398,30 @@ class HoymilesStationSensor(HoymilesEntity, SensorEntity):
     @property
     def available(self) -> bool:
         data = self.coordinator.data or {}
+        key = self.entity_description.key
+        live = data.get("live", {})
+        if key in LIVE_SENSOR_KEYS | HISTORY_ENERGY_KEYS and data.get("live_available", True) is not True:
+            return False
         if getattr(getattr(self.coordinator, "client", None), "profile", "home") == "enduser":
             if self.native_value is None:
                 return False
-            calculated_source = {"load_energy_today": "load", "battery_charge_energy_today": "bat",
-                                 "battery_discharge_energy_today": "bat"}.get(self.entity_description.key)
-            if calculated_source and _number(live_power(data).get(calculated_source)) is None:
+            if key == "load_energy_today" and _number(live_power(data).get("load")) is None:
                 return False
-        if (self.entity_description.key in LIVE_SENSOR_KEYS | {
-                "load_energy_today", "battery_charge_energy_today", "battery_discharge_energy_today"}
-                and data.get("live_available", True) is not True):
-            return False
-        if self.entity_description.key in {"today_energy", "month_energy", "year_energy", "total_energy"}:
-            if not self.coordinator.station_is_fresh(self.entity_description.key):
+            if key in BATTERY_ENERGY_KEYS:
+                # The daily total survives an individual missing power sample.
+                # An initialized zero alone is not evidence of battery telemetry.
+                energy = data.get("battery_energy", {})
+                today = datetime.now(UTC).astimezone(self.coordinator.station_timezone).date().isoformat()
+                if (not live_connected(live) or energy.get("date") != today
+                        or energy.get("enduser_battery_sampled") is not True):
+                    return False
+        if key in {"today_energy", "month_energy", "year_energy", "total_energy"}:
+            if not self.coordinator.station_is_fresh(key):
                 return False
         return super().available and (
-            self.entity_description.key not in LIVE_SENSOR_KEYS
-            or live_connected((self.coordinator.data or {}).get("live", {}))
-            or (self.entity_description.key == "pv_power" and self.native_value == 0)
+            key not in LIVE_SENSOR_KEYS
+            or live_connected(live)
+            or (key == "pv_power" and self.native_value == 0)
         )
 
     @property

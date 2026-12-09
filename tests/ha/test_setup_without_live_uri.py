@@ -1,6 +1,7 @@
 """Independent station setup without inventing unavailable live measurements."""
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -152,7 +153,8 @@ async def test_only_typed_missing_uri_allows_partial_setup(hass, error):
         await coordinator.async_shutdown()
 
 
-async def test_missing_uri_retry_is_bounded_then_live_recovers_automatically(hass, freezer):
+async def test_missing_uri_retry_is_bounded_then_live_recovers_automatically(hass, freezer, caplog):
+    caplog.set_level(logging.INFO, logger="custom_components.hoymiles_home")
     freezer.move_to("2026-11-11 10:00:00+00:00")
     api = client()
     coordinator = HoymilesHomeCoordinator(hass, api, 123)
@@ -179,6 +181,29 @@ async def test_missing_uri_retry_is_bounded_then_live_recovers_automatically(has
         entry = SimpleNamespace(entry_id="entry", data={"station_id": 123})
         assert HoymilesConnectedSensor(coordinator, entry).available
         assert HoymilesConnectedSensor(coordinator, entry).is_on
+        assert caplog.text.count("Hoymiles live measurements became unavailable") == 1
+        assert caplog.text.count("Hoymiles live measurements recovered") == 1
+        assert "stage=live_uri" not in caplog.text
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_unavailable_live_measurements_are_logged_until_a_connected_sample(hass, caplog):
+    caplog.set_level(logging.INFO, logger="custom_components.hoymiles_home")
+    api = client()
+    api.async_live = AsyncMock(side_effect=[SAMPLE, {"con": 0}, {"con": 0},
+                                           SAMPLE, SAMPLE, {"con": 0}])
+    coordinator = HoymilesHomeCoordinator(hass, api, 123)
+    try:
+        for _ in range(6):
+            await coordinator.async_refresh()
+            assert coordinator.last_update_success
+        assert [record.getMessage() for record in caplog.records
+                if record.name.endswith(".coordinator")] == [
+            "Hoymiles live measurements became unavailable",
+            "Hoymiles live measurements recovered",
+            "Hoymiles live measurements became unavailable",
+        ]
     finally:
         await coordinator.async_shutdown()
 

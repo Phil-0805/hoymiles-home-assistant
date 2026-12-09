@@ -23,12 +23,12 @@ aktualisiert werden.
 
 [Neu in v0.6.1](docs/release-0.6.1.md) · [Upgrade-Hinweise](#update-auf-061)
 
-**Beta v0.6.2b9** korrigiert die erneute Enduser-Anmeldung, verhindert doppelte
-Anlageneinträge über mehrere Konten hinweg und meldet Fehler beim Aktualisieren
-von Einstellungen in Home Assistant. Die Betareihe enthält außerdem HMT-Messwerte
-für sechs Eingänge, optionale Historien-Abtastung und separat freizugebende
-Aufweck- und Schlaftasten für AC-Batterien.
-Stable bleibt **v0.6.1**. [Beta-Hinweise und Testschritte](docs/release-0.6.2b9.md).
+**Beta v0.6.2b10** zeigt die Enduser-Batterietageswerte auch bei Lücken in den
+Richtungsdaten an und meldet Ausfall und Rückkehr der Live-Messwerte. Die
+Betareihe enthält außerdem HMT-Messwerte für sechs Eingänge, optionale
+Historien-Abtastung und separat freizugebende Aufweck- und Schlaftasten für
+AC-Batterien.
+Stable bleibt **v0.6.1**. [Beta-Hinweise und Testschritte](docs/release-0.6.2b10.md).
 
 [Installation](#installation) · [Funktionen](#funktionen) · [Steuerung](#steuerung) ·
 [Betatest](#beta-versionen-testen) · [Probleme](#probleme-untersuchen)
@@ -210,8 +210,9 @@ Automationen werden bei geänderten Sensorzuständen nicht automatisch angepasst
 Installierte Integrationsversion, HA-Version sowie Gerät und Firmware prüfen.
 Bei Login-/Verbindungsfehlern unter **Einstellungen → System →
 Protokolle → Home Assistant Core** nach `hoymiles_home.cloud_logging` suchen.
-Warnungen nennen `stage`, `reason` und gegebenenfalls numerische Statuscodes.
-Debug-Logging ist nicht erforderlich. Siehe [Release- und Fehlerhinweise](docs/release-0.6.1.md).
+Diagnosemeldungen nennen `stage`, `reason` und gegebenenfalls numerische
+Statuscodes. Ab v0.6.2b10 stehen Details zu einzelnen Live-Abfragen im
+Debug-Log. Siehe [Release- und Fehlerhinweise](docs/release-0.6.1.md).
 Fehlende Live-Serveradresse und fehlgeschlagener Login können verschiedene
 Ursachen haben. Bei ausbleibenden Messwerten mit der offiziellen App vergleichen.
 Sind beide betroffen, kann eine gemeinsame Geräte-/Cloud-Störung vorliegen;

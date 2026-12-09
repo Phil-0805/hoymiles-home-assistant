@@ -22,11 +22,11 @@ installations can update without starting over.
 
 [What changed in v0.6.1](docs/release-0.6.1.md) · [Upgrade notes](#updating-to-061)
 
-**Beta v0.6.2b9** fixes Enduser reconnection, prevents duplicate plant entries
-across accounts, and reports settings refresh failures in Home Assistant. The
-beta series also includes six-input HMT monitoring, optional history sampling,
-and the opt-in AC battery wake and sleep buttons.
-Stable stays **v0.6.1**. [Beta notes and test steps](docs/release-0.6.2b9.md).
+**Beta v0.6.2b10** keeps Enduser battery totals visible during gaps in battery
+direction data and reports when live measurements become unavailable and
+recover. The beta series also includes six-input HMT monitoring, optional
+history sampling, and the opt-in AC battery wake and sleep buttons.
+Stable stays **v0.6.1**. [Beta notes and test steps](docs/release-0.6.2b10.md).
 
 [Installation](#installation) · [Features](#features) · [Controls](#controls) ·
 [Beta testing](#testing-beta-versions) · [Troubleshooting](#troubleshooting)
@@ -199,8 +199,9 @@ Automations are not automatically adapted when sensor states change.
 Check the installed integration version, HA version and device/firmware model.
 For login or connection failures, open **Settings → System → Logs →
 Home Assistant Core** and look for `hoymiles_home.cloud_logging`.
-Warnings identify `stage`, `reason` and, where relevant, numeric status codes.
-Debug logging is not required. See [release and troubleshooting notes](docs/release-0.6.1.md).
+Diagnostics identify `stage`, `reason` and, where relevant, numeric status codes.
+From v0.6.2b10, use debug logging for individual live request details.
+See [release and troubleshooting notes](docs/release-0.6.1.md).
 A missing live-server address and a failed login can have different causes.
 If readings stop, compare with the official app. Stale values in both may indicate
 a shared device/cloud issue; this alone does not establish its cause.

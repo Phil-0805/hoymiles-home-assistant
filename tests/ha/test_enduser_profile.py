@@ -6,6 +6,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER
@@ -16,7 +17,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.cloud_runtime import AccountRuntime
 from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
-from custom_components.hoymiles_home.const import DOMAIN
+from custom_components.hoymiles_home.const import BATTERY_ENERGY_CALCULATION_VERSION, DOMAIN
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.diagnostics import async_get_config_entry_diagnostics
 from custom_components.hoymiles_home.enduser import parse_live, parse_totals
@@ -404,3 +405,111 @@ async def test_coordinator_publishes_es_sensors_and_never_starts_home_readers(ha
             if entity.hass is not None:
                 await entity.async_remove()
         await coordinator.async_shutdown()
+
+
+@pytest.fixture
+async def enduser_energy_station(hass, freezer):
+    freezer.move_to("2026-12-09 22:58:00+00:00")
+    api = ready()
+    api.async_live = AsyncMock()
+    api.async_station_realtime = AsyncMock(return_value={})
+    coordinator = HoymilesHomeCoordinator(hass, api, 123, station_timezone=ZoneInfo("Europe/Warsaw"))
+    entry = SimpleNamespace(entry_id="synthetic", data={"station_id": 123})
+    entities = {
+        description.key: HoymilesStationSensor(coordinator, entry, description)
+        for description in STATION_SENSORS
+        if description.key in {"battery_charge_energy_today", "battery_discharge_energy_today", "battery_power"}
+    }
+
+    async def publish(payload):
+        api.async_live.return_value = parse_live(payload, 5)
+        coordinator.async_set_updated_data(await coordinator._async_update_data())
+
+    try:
+        yield coordinator, publish, entities
+    finally:
+        await coordinator.async_shutdown()
+    api._session.post.assert_not_called()
+
+
+async def test_connected_enduser_keeps_recorded_battery_totals_during_direction_gap(enduser_energy_station, freezer):
+    coordinator, publish, entities = enduser_energy_station
+    charge = entities["battery_charge_energy_today"]
+    discharge = entities["battery_discharge_energy_today"]
+    battery_power = entities["battery_power"]
+    charging = es(es={"bp": 600}, flow=[{"o": 1, "i": 2}])
+    gap = es(es={"bp": 600}, flow=[])
+
+    await publish(gap)
+    assert not charge.available and not discharge.available
+    await publish(charging)
+    freezer.tick(30)
+    await publish(charging)
+    assert charge.available and charge.native_value == 5
+    assert discharge.available and discharge.native_value == 0
+
+    freezer.tick(10)
+    await publish(gap)
+    assert not battery_power.available
+    assert charge.available and charge.native_value == 5
+    assert discharge.available and discharge.native_value == 0
+    assert coordinator._energy_store_data()["enduser_battery_sampled"] is True
+
+    freezer.tick(10)
+    await publish(charging)
+    assert battery_power.available and charge.native_value == 5
+    freezer.tick(30)
+    await publish(charging)
+    assert charge.native_value == 10
+
+
+async def test_enduser_battery_totals_require_same_local_day_and_connected_live(enduser_energy_station, freezer):
+    coordinator, publish, entities = enduser_energy_station
+    charge = entities["battery_charge_energy_today"]
+    idle = es(es={"bp": 0}, flow=[])
+    gap = es(es={"bp": 600}, flow=[])
+    await publish(idle)
+    assert charge.available and charge.native_value == 0
+    await publish(gap)
+    assert charge.available
+    await publish({"con": 0})
+    assert not charge.available
+    await publish(gap)
+    assert charge.available
+
+    coordinator.async_set_updated_data({**coordinator.data, "live_available": False})
+    assert not charge.available
+    await publish(gap)
+    assert charge.available
+    freezer.move_to("2026-12-09 23:00:00+00:00")
+    assert not charge.available  # The old sample belongs to yesterday at the station.
+    await publish(gap)
+    assert not charge.available
+    assert coordinator._energy_store_data()["enduser_battery_sampled"] is False
+    await publish(idle)
+    assert charge.available and charge.native_value == 0
+
+
+@pytest.mark.parametrize("stored_fields,available", [
+    ({"enduser_battery_sampled": True}, True),
+    ({}, False),  # A release before the marker was added.
+    ({"enduser_battery_sampled": True, "discharge_wh": -1}, False),
+    ({"enduser_battery_sampled": True, "date": "2026-12-08"}, False),
+])
+async def test_enduser_battery_totals_after_restart_need_a_valid_observation_marker(
+    enduser_energy_station, stored_fields, available,
+):
+    coordinator, publish, entities = enduser_energy_station
+    store = {
+        "date": "2026-12-09", "calculation_version": BATTERY_ENERGY_CALCULATION_VERSION,
+        "charge_wh": 5, "discharge_wh": 2, **stored_fields,
+    }
+    coordinator._energy_store.async_load = AsyncMock(return_value=store)
+    await coordinator.async_initialize()
+    await publish(es(es={"bp": 600}, flow=[]))
+    charge = entities["battery_charge_energy_today"]
+    assert charge.available is available
+    assert charge.native_value == (0 if "date" in stored_fields else 5)
+    await publish(es(es={"bp": 0}, flow=[]))
+    assert charge.available
+    assert charge.native_value == (0 if "date" in stored_fields else 5)
