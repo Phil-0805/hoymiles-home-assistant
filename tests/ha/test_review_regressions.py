@@ -170,21 +170,35 @@ async def test_station_daily_total_expires_at_local_day_boundary(hass, freezer):
     await coordinator.async_shutdown()
 
 
-@pytest.mark.parametrize("failure", [HoymilesAuthError("synthetic auth"), HoymilesConnectionError("synthetic network")])
-async def test_reauth_failure_preserves_old_entry(hass, client, failure):
+@pytest.mark.parametrize("failure,expected", [
+    (HoymilesAuthError("synthetic auth"), "invalid_auth"),
+    (HoymilesConnectionError("synthetic network"), "cannot_connect"),
+    (None, "invalid_station"),
+])
+async def test_reauth_failure_preserves_old_entry_then_allows_retry(hass, client, failure, expected):
     from homeassistant.config_entries import SOURCE_REAUTH
     from pytest_homeassistant_custom_component.common import MockConfigEntry
     from custom_components.hoymiles_home.const import DOMAIN
     entry = MockConfigEntry(domain=DOMAIN, unique_id="test@example.com_123",
         data={"username": "test@example.com", "password": "old-synthetic", "station_id": 123})
     entry.add_to_hass(hass)
-    client.async_login.side_effect = failure
-    result = await hass.config_entries.flow.async_init(DOMAIN,
-        context={"source": SOURCE_REAUTH, "entry_id": entry.entry_id}, data=entry.data)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"password": "new-synthetic"})
-    assert result["errors"]["base"] in {"invalid_auth", "cannot_connect"}
-    assert entry.data["password"] == "old-synthetic"
-    client.async_device_tree.assert_not_awaited()
+    if failure is None:
+        client.async_device_tree.side_effect = [[], [{"id": 999, "type": 3}]]
+    else:
+        client.async_login.side_effect = [failure, None]
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock(return_value=True)):
+        result = await hass.config_entries.flow.async_init(DOMAIN,
+            context={"source": SOURCE_REAUTH, "entry_id": entry.entry_id}, data=entry.data)
+        failed = await hass.config_entries.flow.async_configure(result["flow_id"], {"password": "new-synthetic"})
+        assert failed["errors"] == {"base": expected}
+        assert entry.data["password"] == "old-synthetic"
+        if failure is not None:
+            client.async_device_tree.assert_not_awaited()
+        result = await hass.config_entries.flow.async_configure(failed["flow_id"], {"password": "new-synthetic"})
+        assert result["reason"] == "reauth_successful"
+        assert entry.data["password"] == "new-synthetic"
+        assert entry.unique_id == "test@example.com_123"
+        await hass.async_block_till_done()
 
 
 async def test_bounded_json_preserves_valid_zero_and_nested_settings():

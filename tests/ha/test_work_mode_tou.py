@@ -73,6 +73,42 @@ async def test_api_uses_station_83_payload_without_schedule_mutation():
     assert payload == {"action": 83, "data": {"sid": 123, "mode": 3, "data": {"mode": 2, "data": {"id": 123, "week": WEEK}}}}
 
 
+@pytest.mark.parametrize("job_id", [True, [], "", "x" * 257])
+async def test_work_mode_write_does_not_poll_an_invalid_id(job_id):
+    api = HoymilesHomeClient(MagicMock(), "example@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock(return_value={"status": 0, "data": job_id})
+    api._async_poll_station_setting_job = AsyncMock()
+    with pytest.raises(HoymilesConnectionError, match="no command id"):
+        await api.async_write_battery_settings(123, 1, {"reserve_soc": 30}, request_method="station_action_83")
+    api._json.assert_awaited_once()
+    api._async_poll_station_setting_job.assert_not_awaited()
+
+
+async def test_work_mode_write_rejects_bad_input_then_does_not_resend_rejected_command():
+    api = HoymilesHomeClient(MagicMock(), "example@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock(return_value={"status": 0, "data": "job"})
+    api._async_poll_station_setting_job = AsyncMock(return_value={"code": 1})
+    for mode in (True, 4):
+        with pytest.raises(HoymilesConnectionError, match="work mode"):
+            await api.async_write_battery_settings(123, mode, {}, request_method="station_action_83")
+    api._json.assert_not_awaited()
+    with pytest.raises(HoymilesConnectionError, match="write failed"):
+        await api.async_write_battery_settings(123, 1, {"reserve_soc": 30}, request_method="station_action_83")
+    api._json.assert_awaited_once()
+    api._async_poll_station_setting_job.assert_awaited_once_with("job")
+
+
+async def test_legacy_write_does_not_resend_a_rejected_configuration():
+    api = HoymilesHomeClient(MagicMock(), "example@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock(return_value={"status": 0, "data": False})
+    with pytest.raises(HoymilesConnectionError, match="configuration was rejected"):
+        await api.async_write_battery_settings(123, 1, {"reserve_soc": 30}, request_method="station")
+    api._json.assert_awaited_once()
+
+
 async def test_switch_uses_fresh_app_plan_and_confirms_readback(hass):
     api = AsyncMock()
     old = parse_work_mode_settings(snapshot(tou={"mode": 3, "k_3": {"id": 111}}))

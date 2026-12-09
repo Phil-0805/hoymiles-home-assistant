@@ -64,6 +64,37 @@ class TestChartDecoder(unittest.TestCase):
         with self.assertRaises(protobuf.ProtobufDecodeError):
             protobuf.decode_line_chart(b"\x00\x00")
 
+    def test_rejects_invalid_wire_encodings(self):
+        invalid_cases = {
+            "unterminated varint": b"\x80" * 10,
+            "truncated float": b"\x0d\x00",
+            "truncated fixed64": b"\x09\x00",
+            "unsupported wire type": b"\x0b",
+            "misaligned packed float": length_field(2, length_field(2, b"xyz")),
+        }
+        for reason, payload in invalid_cases.items():
+            with self.subTest(reason=reason), self.assertRaises(protobuf.ProtobufDecodeError):
+                protobuf.decode_line_chart(payload)
+
+    def test_keeps_single_float_and_skips_unknown_fixed64_field(self):
+        series = length_field(1, b"MODULE_POWER") + b"\x15" + struct.pack("<f", 42)
+        chart = b"\x21" + b"\x00" * 8 + length_field(3, b"PV") + length_field(2, series)
+        self.assertEqual(protobuf.decode_line_chart(chart)["type"], "PV")
+        self.assertEqual(protobuf.latest_values(chart), {"MODULE_POWER": 42})
+
+    def test_ignores_unnamed_series(self):
+        self.assertEqual(protobuf.latest_values(length_field(2, b"")), {})
+
+    def test_date_chart_rejects_excessive_axis_and_invalid_cutoff(self):
+        label = length_field(1, b"08:00")
+        with self.assertRaises(protobuf.ProtobufDecodeError) as oversized:
+            protobuf.latest_module_samples(label * 10001, device_id=1, port=1)
+        self.assertEqual(oversized.exception.reason, "oversized_axis")
+        series = length_field(1, b"MODULE_POWER") + length_field(2, struct.pack("<f", 42))
+        with self.assertRaises(protobuf.ProtobufDecodeError) as invalid:
+            protobuf.latest_module_samples(label + length_field(2, series), device_id=1, port=1, latest_time="24:00")
+        self.assertEqual(invalid.exception.reason, "invalid_cutoff")
+
 
 if __name__ == "__main__":
     unittest.main()

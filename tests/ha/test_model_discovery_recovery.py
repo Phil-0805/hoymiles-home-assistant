@@ -12,7 +12,6 @@ import pytest
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
-from custom_components.hoymiles_home.const import DOMAIN
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.diagnostics import async_get_config_entry_diagnostics
 from custom_components.hoymiles_home.errors import (
@@ -207,7 +206,7 @@ async def test_recovery_diagnostics_export_only_allowlisted_reasons(hass):
     c = coordinator(hass, api)
     c.inverters = enriched
     entry = SimpleNamespace(entry_id="synthetic", data={})
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = c
+    entry.runtime_data = c
     try:
         result = await async_get_config_entry_diagnostics(hass, entry)
         discovery = result["inverters"][0]["discovery"]
@@ -524,7 +523,7 @@ async def test_activity_diagnostics_are_bounded_and_do_not_export_internal_conte
     api = api_with(*([envelope([]), envelope({})] * 3))
     c = coordinator(hass, api)
     entry = SimpleNamespace(entry_id="synthetic", data={})
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = c
+    entry.runtime_data = c
     with freeze_time("2026-11-20 02:00:00+00:00") as clock:
         try:
             await exhaust_inactive_discovery(c, clock)

@@ -15,7 +15,6 @@ from homeassistant.const import UnitOfElectricCurrent, UnitOfElectricPotential, 
 from homeassistant.helpers.entity_component import EntityComponent
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
-from custom_components.hoymiles_home.const import DOMAIN
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.diagnostics import async_get_config_entry_diagnostics
 from custom_components.hoymiles_home.errors import (
@@ -84,7 +83,7 @@ async def test_manufacturer_home_dtu_topology_uses_station_output_without_batter
         api.async_battery_temperatures.assert_not_awaited()
         api.async_cutoff_settings.assert_not_awaited()
         entry = SimpleNamespace(entry_id="synthetic", data={"station_id": 123})
-        hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+        entry.runtime_data = coordinator
         diagnostic = await async_get_config_entry_diagnostics(hass, entry)
         assert diagnostic["polling"]["standalone_hms_reason"] == "recognized"
         assert diagnostic["battery_telemetry"]["applicable"] is False

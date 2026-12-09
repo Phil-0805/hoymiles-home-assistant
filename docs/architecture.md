@@ -5,6 +5,7 @@
 - `api.py`: authentication and scoped requests. Writes are sent once; confirmation uses subsequent reads.
 - `cloud_runtime.py`: shared in-memory token, login lock, request pacing and Retry-After pauses for configured stations using identical credentials.
 - `coordinator.py`: live data, local daily energy, settings lifecycle and serialized control operations.
+- `entity.py` holds shared entity naming and station device information. Each config entry owns its coordinator through `runtime_data`. The shared account pool lives at integration level.
 - `module_polling.py` / `battery_telemetry.py`: independent cancellable background telemetry with freshness checks.
 - `protobuf.py` / `module_data.py`: bounded binary decoders. Keep identity checks and missing-value handling separate from presentation.
 - `battery.py` / `telemetry.py`: capability and numeric interpretation without inventing undocumented status meanings.

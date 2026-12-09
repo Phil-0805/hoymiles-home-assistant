@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta, tzinfo
 import logging
 from typing import Any
 
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -46,6 +47,8 @@ _LOGGER = logging.getLogger(__name__)
 
 BATTERY_WRITE_CONFIRM_ATTEMPTS = 8
 BATTERY_WRITE_CONFIRM_INTERVAL = 3
+
+type HoymilesConfigEntry = ConfigEntry[HoymilesHomeCoordinator]
 
 
 class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -127,7 +130,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_load_sample: datetime | None = None
         self._next_energy_save = datetime.min.replace(tzinfo=UTC)
         self._battery_settings_lock = asyncio.Lock()
-        self._battery_settings_task: asyncio.Task | None = None
+        self._battery_settings_task: asyncio.Task[bool] | None = None
         self._stopped = False
         self.device_controls = device_controls is True and self.home_features
         self.device_settings = DeviceSettings(
@@ -204,7 +207,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except asyncio.CancelledError:
                 pass
 
-    def _start_battery_settings_refresh(self, *, retry=False) -> asyncio.Task | None:
+    def _start_battery_settings_refresh(self, *, retry=False) -> asyncio.Task[bool] | None:
         if not self.home_features:
             return None
         if not self.battery_reads_applicable:
@@ -266,17 +269,18 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._battery_read_retry_at = None
 
     async def async_refresh_battery_settings(self) -> bool:
-        """Manually refresh read-only settings, coalescing concurrent requests."""
+        """Refresh read-only settings, sharing an in-flight read and its result."""
         running = self._battery_settings_task and not self._battery_settings_task.done()
         now = datetime.now(UTC)
         if not running and (now - self._battery_settings_updated < timedelta(seconds=30)
                             or now < self._battery_settings_paused_until):
             return False
         task = self._start_battery_settings_refresh()
-        if task is not None:
-            await asyncio.shield(task)
-            return True
-        return False
+        if task is None:
+            return False
+        if not await asyncio.shield(task):
+            raise HoymilesConnectionError("Could not read battery settings")
+        return True
 
     @property
     def modules(self):
@@ -330,7 +334,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Persist calculated battery energy immediately."""
         await self._energy_store.async_save(self._energy_store_data())
 
-    async def _async_refresh_battery_settings(self) -> None:
+    async def _async_refresh_battery_settings(self) -> bool:
         """Refresh read-only battery settings without delaying live telemetry."""
         try:
             async with self._battery_settings_lock, asyncio.timeout(120):
@@ -362,6 +366,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.data["battery_settings"] = self.battery_settings
                 # Settings-only updates must not mark a failed live poll healthy.
                 self.async_update_listeners()
+        return self.battery_settings.get("readable") is True
 
     def _update_battery_energy(
         self, live: dict[str, Any], now: datetime
@@ -748,6 +753,15 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except HoymilesConnectionError as err:
             self._output_live_context = (self.station_id, "unavailable")
             self._reset_energy_samples()
+            if (
+                self.data is None
+                and self.station_only
+                and isinstance(err, CloudDiagnosticError)
+                and err.reason == "unsupported_profile_operation"
+            ):
+                raise ConfigEntryError(
+                    translation_domain=DOMAIN, translation_key="unsupported_station",
+                ) from err
             raise UpdateFailed(str(err)) from err
 
     def _reset_energy_samples(self) -> None:

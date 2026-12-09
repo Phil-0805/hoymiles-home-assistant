@@ -88,8 +88,7 @@ async def test_home_devices_tree_enables_buttons_and_confirms_same_controller(co
 async def test_sleep_diagnostics_explain_unavailable_without_addresses(controls, hass, tree, reason):
     c, api = controls
     c.device_tree = tree
-    hass.data.setdefault(DOMAIN, {})[ENTRY.entry_id] = c
-    diagnostics = await async_get_config_entry_diagnostics(hass, ENTRY)
+    diagnostics = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=c))
     assert diagnostics['battery_sleep'] == {'status': reason}
     assert SERIAL not in str(diagnostics)
     assert not HoymilesBatterySleepButton(c, ENTRY, sleep=False).available
@@ -267,13 +266,13 @@ async def test_buttons_only_created_with_dedicated_permission(hass):
     api = AsyncMock()
     c = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True, device_controls=True)
     c.device_tree = deepcopy(TREE)
-    hass.data[DOMAIN] = {'entry': c}
+    entry = SimpleNamespace(**vars(ENTRY), runtime_data=c)
     entities = []
-    await async_setup_entry(hass, ENTRY, entities.extend)
+    await async_setup_entry(hass, entry, entities.extend)
     assert not any(isinstance(e, HoymilesBatterySleepButton) for e in entities)
     c.sleep_controls = True
     entities = []
-    await async_setup_entry(hass, ENTRY, entities.extend)
+    await async_setup_entry(hass, entry, entities.extend)
     buttons = [e for e in entities if isinstance(e, HoymilesBatterySleepButton)]
     assert {e.unique_id for e in buttons} == {'entry_battery_sleep', 'entry_battery_wake'}
     await c.async_shutdown()

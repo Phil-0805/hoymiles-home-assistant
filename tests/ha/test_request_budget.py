@@ -10,7 +10,7 @@ from aiohttp import ClientResponseError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.cloud_runtime import AccountPool, AccountRuntime, retry_delay
-from custom_components.hoymiles_home.errors import HoymilesRateLimitError
+from custom_components.hoymiles_home.errors import HoymilesConnectionError, HoymilesRateLimitError
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.button import HoymilesRefreshBatterySettingsButton
 from homeassistant.exceptions import HomeAssistantError
@@ -95,10 +95,49 @@ async def test_button_cooldown_avoids_additional_cloud_reads(hass):
     entry = SimpleNamespace(entry_id="test", data={"station_id": 123})
     button = HoymilesRefreshBatterySettingsButton(coordinator, entry)
     await button.async_press()
-    with pytest.raises(HomeAssistantError):
+    with pytest.raises(HomeAssistantError) as exc:
         await button.async_press()
+    assert exc.value.translation_key == "settings_refresh_wait"
     api.async_battery_settings.assert_awaited_once()
     await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("result", [
+    HoymilesConnectionError("synthetic read failure"),
+    HoymilesRateLimitError("synthetic rate limit", 120),
+    TimeoutError(),
+    {"readable": False, "error": "synthetic unreadable result"},
+])
+async def test_manual_battery_refresh_reports_a_failed_read(hass, result):
+    api = AsyncMock()
+    if isinstance(result, Exception):
+        api.async_battery_settings.side_effect = result
+    else:
+        api.async_battery_settings.return_value = result
+    coordinator = HoymilesHomeCoordinator(hass, api, 123)
+    coordinator.data = {"live": {"con": 1}}
+    entry = SimpleNamespace(entry_id="test", data={"station_id": 123})
+    button = HoymilesRefreshBatterySettingsButton(coordinator, entry)
+    try:
+        with pytest.raises(HomeAssistantError) as exc:
+            await button.async_press()
+        assert exc.value.translation_key == "battery_settings_refresh_failed"
+        assert coordinator.data["battery_settings"]["readable"] is False
+        api.async_battery_settings.assert_awaited_once_with(123)
+    finally:
+        await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("profile", ["installer", "enduser"])
+async def test_home_battery_refresh_is_unavailable_for_monitoring_profiles(hass, profile):
+    api = AsyncMock(profile=profile, supports_home_features=False)
+    coordinator = HoymilesHomeCoordinator(hass, api, 123)
+    entry = SimpleNamespace(entry_id="test", data={"station_id": 123})
+    try:
+        assert not HoymilesRefreshBatterySettingsButton(coordinator, entry).available
+        api.async_battery_settings.assert_not_awaited()
+    finally:
+        await coordinator.async_shutdown()
 
 
 def test_retry_after_http_date_and_bad_values(freezer):
@@ -123,6 +162,40 @@ async def test_failed_setup_releases_shared_account(hass, constructor_failure):
         with pytest.raises(RuntimeError):
             await real_setup_entry(hass, entry)
     assert not hass.data[DOMAIN]["_accounts"]._accounts
-    assert entry.entry_id not in hass.data[DOMAIN]
+    assert not hasattr(entry, "runtime_data")
     if not constructor_failure:
         coordinator.async_shutdown.assert_awaited_once()
+
+
+async def test_reload_replaces_entry_runtime_and_keeps_entity_ids(hass):
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        "username": "test@example.invalid", "password": "synthetic", "station_id": 123,
+    })
+    entry.add_to_hass(hass)
+    api = AsyncMock(profile="home", supports_home_features=True)
+    api.async_live.return_value = {"con": 1, "power": {"pv": 123}, "dly": 3000}
+    api.async_device_tree.return_value = [{"id": 9, "type": 12}]
+    api.async_station_realtime.return_value = {}
+    api.async_battery_settings.return_value = {"readable": True}
+    api.async_battery_temperatures.return_value = {}
+    with (
+        patch("custom_components.hoymiles_home.async_setup_entry", new=real_setup_entry),
+        patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        original = entry.runtime_data
+        sensor_ids = set(hass.states.async_entity_ids("sensor"))
+        assert sensor_ids
+        assert len(hass.data[DOMAIN]["_accounts"]._accounts) == 1
+
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.runtime_data is not original
+        assert original._stopped
+        assert set(hass.states.async_entity_ids("sensor")) == sensor_ids
+        assert len(hass.data[DOMAIN]["_accounts"]._accounts) == 1
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert not hasattr(entry, "runtime_data")
+        assert not hass.data[DOMAIN]["_accounts"]._accounts

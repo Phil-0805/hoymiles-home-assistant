@@ -210,7 +210,8 @@ class DeviceSettings:
         if not running and (datetime.now(UTC) - self.last_attempt < MANUAL_COOLDOWN
                             or datetime.now(UTC) < getattr(self, "paused_until", datetime.min.replace(tzinfo=UTC))):
             return False
-        await asyncio.shield(self._start())
+        if not await asyncio.shield(self._start()):
+            raise HoymilesConnectionError("Could not refresh the requested settings")
         return True
 
     def _store(self, feature, value):
@@ -274,13 +275,14 @@ class DeviceSettings:
     async def _async_refresh(self, features=None):
         selected = self.features if features is None else features
         pending = set(selected)
+        confirmed = set()
         try:
             async with self.lock, asyncio.timeout(120):
                 if self.stopped or not self.enabled or not self.may_write():
-                    return
+                    return False
                 for feature in selected:
                     if self.stopped or not self.may_write():
-                        return
+                        return False
                     if self._defer_read(feature):
                         pending.discard(feature)
                         continue
@@ -295,11 +297,12 @@ class DeviceSettings:
                             continue
                     try:
                         self._store(feature, await self._read(feature, target))
+                        confirmed.add(feature)
                     except (HoymilesAuthError, HoymilesConnectionError, TimeoutError) as err:
                         self._failure(feature, err)
                         if isinstance(err, (HoymilesAuthError, HoymilesRateLimitError)):
                             self.read_retry_at.clear()
-                            return
+                            return False
                         self._schedule_read_retry(feature, err)
                     pending.discard(feature)
         except TimeoutError as err:
@@ -309,6 +312,7 @@ class DeviceSettings:
         finally:
             if not self.stopped:
                 self.on_update()
+        return bool(confirmed) and confirmed == set(selected)
 
     async def async_set_heating(self, enabled):
         if type(enabled) is not bool:

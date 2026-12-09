@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.battery import (
@@ -104,6 +105,31 @@ async def test_select_displays_tou_and_only_allows_verified_target(hass):
         1, {"reserve_soc": 25, "soc_l": 25, "soc_h": 95})
     api.async_write_battery_settings.assert_awaited_once()
     await coordinator.async_shutdown()
+
+
+async def test_mode_control_distinguishes_invalid_option_from_cloud_failure(hass):
+    api = AsyncMock()
+    coordinator = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True)
+    entry = SimpleNamespace(entry_id="entry", data={"station_id": 123})
+    selector = HoymilesBatteryModeSelect(coordinator, entry)
+    reserve = HoymilesBatteryReserveSocNumber(coordinator, entry)
+    try:
+        assert selector.current_option is None
+        assert reserve.native_value is None
+        coordinator.battery_settings = parse_work_mode_settings(snapshot())
+        assert reserve.native_value == 12
+        with pytest.raises(ServiceValidationError) as invalid:
+            await selector.async_select_option("not a mode")
+        assert invalid.value.translation_key == "battery_mode_unavailable"
+        api.async_battery_settings.assert_not_awaited()
+        api.async_battery_settings.side_effect = HoymilesConnectionError("synthetic preflight error")
+        with pytest.raises(HomeAssistantError) as failure:
+            await selector.async_select_option("Time of Use")
+        assert type(failure.value) is HomeAssistantError
+        assert failure.value.translation_key == "battery_setting_write_failed"
+        api.async_write_battery_settings.assert_not_awaited()
+    finally:
+        await coordinator.async_shutdown()
 
 
 async def test_fresh_read_losing_safe_soc_target_blocks_switch(hass):

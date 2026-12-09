@@ -219,6 +219,21 @@ async def test_invalid_command_status_cannot_confirm_output(code):
         await api.async_write_output_power_settings(123, parse_output_settings(SINGLE, []), 700)
 
 
+@pytest.mark.parametrize("settings,match", [
+    (None, "settings are unavailable"),
+    ({"action": 84, "phases": ["A"]}, "action does not match"),
+    ({"action": 1532, "phases": ["A"], "values": {"total": 200}, "limits": {"total": 800}}, "are incomplete"),
+])
+async def test_incomplete_or_conflicting_output_settings_never_submit_a_write(settings, match):
+    api = HoymilesHomeClient(AsyncMock(), "example@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock()
+    with pytest.raises(HoymilesConnectionError, match=match):
+        await api.async_write_output_power_settings(123, settings, 150)
+    api.async_ensure_login.assert_not_awaited()
+    api._json.assert_not_awaited()
+
+
 @pytest.mark.parametrize("phases,data", [([], SINGLE), (["A", "B"], MULTI)])
 def test_app_numeric_strings_are_canonicalized_for_full_readback(phases, data):
     numeric_strings = {key: str(value) for key, value in data.items()}

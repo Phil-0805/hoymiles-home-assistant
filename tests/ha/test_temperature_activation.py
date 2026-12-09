@@ -23,7 +23,7 @@ async def test_setup_enables_temperature_polling_for_new_and_existing_entries(ha
         patch("custom_components.hoymiles_home.async_migrate_battery_temperatures"),
     ):
         assert await real_setup_entry(hass, entry)
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.battery_telemetry.enabled is True
     assert coordinator.battery_controls is False
     assert coordinator.device_controls is False

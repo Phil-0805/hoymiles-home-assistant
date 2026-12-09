@@ -94,7 +94,6 @@ async def test_partial_polling_is_bounded_and_diagnostics_contain_only_fixed_sta
     api = api_client()
     api.async_live = AsyncMock(side_effect=CloudDiagnosticError("live_no_measurements", "synthetic"))
     c = coordinator(hass, api, rows=[{"sid":123,"battery_capability":"pv_without_battery"}])
-    hass.data.setdefault(DOMAIN, {})["synthetic"] = c
     try:
         await c.async_refresh()
         freezer.tick(3)
@@ -103,12 +102,12 @@ async def test_partial_polling_is_bounded_and_diagnostics_contain_only_fixed_sta
         freezer.tick(57)
         await c.async_refresh()
         assert api.async_live.await_count == 2
-        diag = await async_get_config_entry_diagnostics(hass, SimpleNamespace(entry_id="synthetic"))
+        diag = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=c))
         assert diag["polling"]["live_unavailable_reason"] == "live_no_measurements"
         assert diag["polling"]["battery_read_applicability_reason"] == "station_pv_without_battery"
         assert diag["battery_telemetry"]["applicable"] is False
         c._live_unavailable_reason = "PRIVATE"
-        diag = await async_get_config_entry_diagnostics(hass, SimpleNamespace(entry_id="synthetic"))
+        diag = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=c))
         assert "PRIVATE" not in repr(diag)
     finally:
         await c.async_shutdown()

@@ -22,16 +22,11 @@ installations can update without starting over.
 
 [What changed in v0.6.1](docs/release-0.6.1.md) · [Upgrade notes](#updating-to-061)
 
-**Beta v0.6.2b5** allows independently validated Home stations to load with
-unavailable Live sensors after two narrowly recognized replies without measurements.
-Fresh, explicit PV-without-battery metadata can suppress battery reads even when
-the model is missing. These are test candidates for #59/#61; device confirmation
-is pending. It retains b4's bounded model recovery and
-optional history sensors at 10/15/30/60-second intervals,
-while existing live sensors stay responsive. Recorder exclusions are required
-to reduce writes; sampling is off by default. It retains b1's six-input HMT
-monitoring and b2's Home login fix, now confirmed by the affected reporter.
-Stable stays **v0.6.1**. [Beta notes and test steps](docs/release-0.6.2b5.md).
+**Beta v0.6.2b9** fixes Enduser reconnection, prevents duplicate plant entries
+across accounts, and reports settings refresh failures in Home Assistant. The
+beta series also includes six-input HMT monitoring, optional history sampling,
+and the opt-in AC battery wake and sleep buttons.
+Stable stays **v0.6.1**. [Beta notes and test steps](docs/release-0.6.2b9.md).
 
 [Installation](#installation) · [Features](#features) · [Controls](#controls) ·
 [Beta testing](#testing-beta-versions) · [Troubleshooting](#troubleshooting)
@@ -97,12 +92,15 @@ settings keep their normal handling. Cloud availability can affect all readings.
 
 Under **Settings → Devices & services → Hoymiles S-Miles Home → Configure**:
 
-| Option | Enables |
+| Option | Effect |
 | --- | --- |
 | **Allow battery controls** | Battery mode, reserve SOC, separate charge/discharge cutoffs and supported output-power settings |
 | **Allow device controls** | Heating permission, LED and display settings |
 | **Allow AC battery wake and sleep commands (beta)** | From v0.6.2b7: two separate buttons for exactly one identified AC battery controller; Home profile |
 | **Additional inverter telemetry (beta)** | Optional inverter temperature, frequency and AC voltage where available |
+| **PV power source** | Automatic uses `pv2` when supplied and falls back to `pv`. Choose either cloud field explicitly only after comparing it with the app. A reported zero is a valid measurement. Available on Home and Installer. |
+| **Station timezone** | Sets the local day boundary for daily energy and the dates used for chart requests. Defaults to the Home Assistant timezone. Choose the plant's local timezone if it differs. |
+| **History sampling (beta)** | Defaults to Off. Select 10, 15, 30 or 60 seconds for the optional history sensors. See the [Recorder setup guide](docs/history-sampling-usage.md). |
 
 Write controls are disabled by default. Changes read current settings first,
 preserve related values and verify the result by readback. Check the app after
@@ -228,6 +226,23 @@ If the release includes **hoymiles_home.zip**, extract its contents directly int
 that folder. For a GitHub **Source code (zip)** archive or older releases,
 copy its `custom_components/hoymiles_home` folder into `<config>/custom_components/`.
 Restart Home Assistant and add the integration under **Devices & services**.
+
+## Removing the integration
+
+Open **Settings → Devices & services → Hoymiles S-Miles Home** and delete the
+plant entry from its three-dot menu. Home Assistant removes the entry's devices
+and entities. Repeat for every plant before uninstalling the integration files.
+Review dashboard, automation and Recorder references to the removed entities.
+
+- In the **Marketplace**, open the repository page and choose **Uninstall**. To remove
+  any remaining plant entries and the files together, choose **Delete and uninstall**
+  when offered. [Home Assistant instructions](https://www.home-assistant.io/integrations/marketplace/#uninstalling-a-repository)
+- In **HACS**, open the repository, remove the download and restart Home Assistant.
+- For a **manual installation**, remove `<config>/custom_components/hoymiles_home/`
+  and restart Home Assistant.
+
+There is no required cleanup in the Hoymiles app. Device settings previously
+changed through Home Assistant stay in effect.
 
 ## Finding your station ID
 

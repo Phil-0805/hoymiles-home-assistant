@@ -47,7 +47,7 @@ async def test_two_input_entities_preserve_identifiers(hass):
     coordinator = HoymilesHomeCoordinator(hass, AsyncMock(), 123)
     coordinator.inverters = [{"id": 99, "model": "HMS-1000-2WB", "sn": "INV"}]
     entry = SimpleNamespace(entry_id="existing_entry", data={"station_id": 123})
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
     modules = [entity for entity in entities if isinstance(entity, HoymilesModuleSensor)]
@@ -75,7 +75,7 @@ async def test_six_input_hmt_adds_ports_without_changing_existing_ids(hass):
     coordinator = HoymilesHomeCoordinator(hass, AsyncMock(), 123)
     coordinator.inverters = [{"id": 99, "type": 3, "model_no": "HMT-2250-6T"}]
     entry = SimpleNamespace(entry_id="existing_entry", data={"station_id": 123})
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
     modules = [entity for entity in entities if isinstance(entity, HoymilesModuleSensor)]

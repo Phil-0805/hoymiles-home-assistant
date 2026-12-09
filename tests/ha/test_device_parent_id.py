@@ -31,7 +31,7 @@ async def test_inverter_child_links_use_real_station_registry_id(hass, model, ca
         patch.object(hass.config_entries, "async_forward_entry_setups", new=AsyncMock(side_effect=forward)),
     ):
         assert await real_setup_entry(hass, entry)
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     parent = registry.async_get_device_by_identifier((DOMAIN, "station_123"), entry.entry_id)
     inverter = {"id": 42, "sn": "ABCDEF000001", "model_no": model}
     module = HoymilesModuleSensor(coordinator, entry, inverter, 1, *MODULE_SENSORS[0])

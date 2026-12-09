@@ -109,8 +109,7 @@ async def test_availability_and_recovery_are_immediate_and_zero_is_real(hass, fr
 async def test_off_or_invalid_option_creates_no_history_entities(hass, value):
     coordinator = HoymilesHomeCoordinator(hass, MagicMock(profile="home"), 123)
     coordinator.battery_telemetry.enabled = False
-    hass.data.setdefault(DOMAIN, {})[ENTRY.entry_id] = coordinator
-    entry = SimpleNamespace(**vars(ENTRY), options={"history_interval": value})
+    entry = SimpleNamespace(**vars(ENTRY), runtime_data=coordinator, options={"history_interval": value})
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
     assert not any(isinstance(entity, HoymilesHistorySensor) for entity in entities)
@@ -134,9 +133,8 @@ async def test_option_available_for_all_profiles_and_preserves_other_settings(ha
 async def test_only_selected_station_measurements_get_history_copies(hass, profile):
     coordinator = HoymilesHomeCoordinator(hass, MagicMock(profile=profile, supports_home_features=profile == "home"), 123)
     coordinator.battery_telemetry.enabled = False
-    hass.data.setdefault(DOMAIN, {})[ENTRY.entry_id] = coordinator
     entities = []
-    await async_setup_entry(hass, SimpleNamespace(**vars(ENTRY), options={"history_interval": "15"}), entities.extend)
+    await async_setup_entry(hass, SimpleNamespace(**vars(ENTRY), runtime_data=coordinator, options={"history_interval": "15"}), entities.extend)
     histories = [entity for entity in entities if isinstance(entity, HoymilesHistorySensor)]
     assert {entity._source.entity_description.key for entity in histories} == HISTORY_SENSOR_KEYS
     assert len(histories) == 9

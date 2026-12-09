@@ -25,7 +25,6 @@ from custom_components.hoymiles_home.module_polling import ModulePoller
 from custom_components.hoymiles_home.output_power import parse_output_settings
 from custom_components.hoymiles_home.protobuf import latest_module_samples, ProtobufDecodeError
 from custom_components.hoymiles_home.sensor import HoymilesInverterDetailSensor
-from custom_components.hoymiles_home.const import DOMAIN
 
 RAW = [{"id": 7, "type": 2, "children": [{"id": 99, "type": 3, "sn": "ABCDEF000001"}]}]
 ENRICHED = [{**RAW[0]["children"][0], "model_no": "HMS-2000-4WB",
@@ -120,7 +119,7 @@ async def test_reporter_case_reads_output_and_skips_battery_readers_with_real_en
         api.async_cutoff_settings.assert_not_awaited()
         assert coordinator.output_settings.available("output_power")
         entry = SimpleNamespace(entry_id="entry", data={"station_id": 123})
-        hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+        entry.runtime_data = coordinator
         diagnostics = await async_get_config_entry_diagnostics(hass, entry)
         assert diagnostics["polling"]["standalone_hms_recognized"]
         assert diagnostics["battery_telemetry"]["enabled"]

@@ -97,6 +97,15 @@ class TestBatterySettings(unittest.TestCase):
         )
         self.assertIsNone(battery.confirmed_reserve_soc(candidates, 1))
 
+    def test_reads_mode_scoped_soc_evidence_nested_in_a_list(self):
+        payload = {"plans": [{"k_1": {"reserve_soc": 12, "soc_l": 11}}]}
+        candidates = battery.reserve_soc_candidates(payload)
+        self.assertEqual(battery.confirmed_reserve_soc(candidates, 1), 12)
+        self.assertEqual(battery.soc_setting_candidates(payload), [
+            {"path": "plans[0].k_1.reserve_soc", "value": 12},
+            {"path": "plans[0].k_1.soc_l", "value": 11},
+        ])
+
     def test_reports_all_soc_named_settings_for_diagnostics(self):
         self.assertEqual(
             battery.soc_setting_candidates(

@@ -81,10 +81,12 @@ async def test_other_entry_and_non_temperature_entities_are_preserved(hass):
     old, _ = add_old(hass, entry, SN)
     entities = er.async_get(hass)
     other_sensor = entities.async_get_or_create("sensor", DOMAIN, "unrelated", config_entry=entry, device_id=old.id)
+    unlinked = entities.async_get_or_create("sensor", DOMAIN, "unlinked", config_entry=entry)
     async_migrate_battery_temperatures(hass, entry)
     assert dr.async_get(hass).async_get(other_device.id) is not None
     assert entities.async_get(other_temp.entity_id).device_id == other_device.id
     assert entities.async_get(other_sensor.entity_id).device_id == old.id
+    assert entities.async_get(unlinked.entity_id).device_id is None
     assert dr.async_get(hass).async_get(old.id) is not None
 
 

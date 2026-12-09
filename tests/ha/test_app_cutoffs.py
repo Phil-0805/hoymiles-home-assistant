@@ -154,9 +154,9 @@ async def test_invalid_entity_values_never_reach_cloud(cutoffs, value):
 
 async def test_entities_have_separate_ids_limits_permission_and_safe_diagnostics(cutoffs, hass):
     coordinator, _, manager = cutoffs
-    hass.data.setdefault("hoymiles_home", {})[ENTRY.entry_id] = coordinator
+    entry = SimpleNamespace(**vars(ENTRY), runtime_data=coordinator)
     entities = []
-    await async_setup_entry(hass, ENTRY, entities.extend)
+    await async_setup_entry(hass, entry, entities.extend)
     lower, upper = [e for e in entities if isinstance(e, HoymilesBatteryCutoffNumber)]
     assert lower.unique_id == "entry_device_setting_battery_discharge_cutoff"
     assert upper.unique_id == "entry_device_setting_battery_charge_cutoff"

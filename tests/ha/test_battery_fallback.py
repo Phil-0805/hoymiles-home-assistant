@@ -1,6 +1,6 @@
 """Battery fallback survives the lifetime of Python exception variables."""
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -10,6 +10,7 @@ from custom_components.hoymiles_home.api import (
     HoymilesHomeClient,
 )
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
+from custom_components.hoymiles_home.const import BATTERY_SETTINGS_MAX_POLLS
 
 
 def fallback_client():
@@ -88,3 +89,57 @@ async def test_exhausted_fallback_is_handled_by_background_refresh(hass):
     await coordinator._async_refresh_battery_settings()
     assert coordinator.battery_settings["readable"] is False
     assert "command 83 unsupported" in coordinator.battery_settings["error"]
+
+
+def cloud_result(data):
+    return {"status": 0, "data": data}
+
+
+@pytest.mark.parametrize("source", ["station_action_1013", "station_user_settings", "unverified_action_1013"])
+async def test_legacy_read_uses_only_verified_reserve_values(source):
+    api = HoymilesHomeClient(MagicMock(), "example@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._async_work_mode_settings = AsyncMock(side_effect=HoymilesConnectionError("Command 83 unavailable"))
+    api.async_device_tree = AsyncMock(return_value=[{"type": 12, "sn": "SYNTHETIC", "dtu_sn": "DEVICE"}])
+    snapshot = cloud_result({"code": 0, "data": {"mode": 1, "data": {"k_1": {"reserve_soc": 22}}}})
+    station_addressing = source == "station_action_1013"
+    if station_addressing:
+        replies = [cloud_result(73), cloud_result({"code": 2}), snapshot]
+        probes = [HoymilesConnectionError("Probe unavailable")] * 5
+    else:
+        replies = [cloud_result({"code": 1, "message": "device list is empty"}), snapshot]
+        evidence = {"k_1": {"reserve_soc": 35}} if source == "station_user_settings" else {}
+        probes = [cloud_result(evidence)] + [cloud_result({})] * 4
+    api._json = AsyncMock(side_effect=[*replies, *probes])
+    with patch("custom_components.hoymiles_home.api.asyncio.sleep", new=AsyncMock()):
+        settings = await api.async_battery_settings(123)
+    assert settings["readable"] is True
+    assert settings["reserve_soc_source"] == source
+    assert settings["request_method"] == ("station" if station_addressing else "device")
+    expected = {"station_action_1013": 22, "station_user_settings": 35, "unverified_action_1013": None}[source]
+    assert settings["active_settings"].get("reserve_soc") == expected
+    assert settings["mode_settings"][1].get("reserve_soc") == expected
+    assert settings["writable"] is (expected is not None)
+    if expected is None:
+        assert settings["unverified_action_1013_reserve_soc"] == 22
+    if station_addressing:
+        api.async_device_tree.assert_not_awaited()
+        assert [call.args[1] for call in api._json.await_args_list[1:3]] == [{"id": "73"}] * 2
+    else:
+        api.async_device_tree.assert_awaited_once_with(123)
+        assert api._json.await_args_list[1].args[1]["dev_sn"] == "SYNTHETIC"
+
+
+@pytest.mark.parametrize("status,count,match", [
+    ([], 1, "invalid status"),
+    ({"code": 2}, BATTERY_SETTINGS_MAX_POLLS, "timed out"),
+])
+async def test_legacy_read_stops_on_invalid_or_unfinished_status(status, count, match):
+    api = fallback_client()
+    api._json = AsyncMock(side_effect=[cloud_result("job"), *([cloud_result(status)] * count)])
+    with patch("custom_components.hoymiles_home.api.asyncio.sleep", new=AsyncMock()) as wait:
+        with pytest.raises(HoymilesConnectionError, match=match):
+            await api.async_battery_settings(123)
+    assert wait.await_count == count
+    assert api._json.await_count == count + 1
+    api.async_device_tree.assert_not_awaited()

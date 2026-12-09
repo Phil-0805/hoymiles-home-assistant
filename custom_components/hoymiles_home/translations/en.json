@@ -5,6 +5,10 @@
       "reauth_confirm": {
         "title": "Reconnect to S-Miles Home",
         "description": "Enter the password for the existing account. Your plant, entities and history are retained.",
+        "data_description": {
+          "password": "Enter the current password for the existing Hoymiles account.",
+          "client_profile": "Choose the Hoymiles app used for this account."
+        },
         "data": {
           "password": "Password",
           "client_profile": "Account type"
@@ -13,6 +17,11 @@
       "user": {
         "title": "Connect to S-Miles Home",
         "description": "Choose the account type matching your official app: S-Miles Home, S-Miles Installer or S-Miles Enduser. Installer and Enduser are experimental monitoring profiles without controls or additional device telemetry.",
+        "data_description": {
+          "username": "Enter the email address used to sign in to the selected Hoymiles app.",
+          "password": "Enter the password for that account.",
+          "client_profile": "Choose the app that can already open your plant."
+        },
         "data": {
           "username": "Email",
           "password": "Password",
@@ -22,6 +31,9 @@
       "select_station": {
         "title": "Select your plant",
         "description": "Choose a plant by its name and station ID. You can also type a numeric station ID directly into the dropdown. Do not use an inverter serial number.",
+        "data_description": {
+          "station_id": "Choose a plant or enter the numeric ID from its plant detail page."
+        },
         "data": {
           "station_id": "Plant (station ID)"
         }
@@ -29,6 +41,9 @@
       "manual_station": {
         "title": "Enter your station ID",
         "description": "Enter the numeric station ID of your plant. In S-Miles Cloud, select your plant and check the URL of its detail page. This is not the inverter serial number.",
+        "data_description": {
+          "station_id": "Use the numeric ID from the plant detail URL."
+        },
         "data": {
           "station_id": "Station ID"
         }
@@ -46,10 +61,21 @@
       "invalid_station_id": "Enter a positive numeric station ID."
     },
     "abort": {
-      "already_configured": "This station is already configured"
+      "already_configured": "This station is already configured",
+      "already_in_progress": "This station is already being configured."
     }
   },
   "exceptions": {
+    "device_settings_refresh_failed": {"message": "Some requested settings could not be refreshed. Check the plant status in the Hoymiles app."},
+    "invalid_reserve_soc": {"message": "Enter a whole reserve percentage from 10 to 100."},
+    "invalid_device_setting_value": {"message": "Enter a whole number within the displayed range."},
+    "invalid_battery_cutoff": {"message": "Enter a whole battery cutoff percentage within the supported range."},
+    "invalid_output_power": {"message": "Enter a whole output power value of at least 100 watts."},
+    "invalid_off_delay_preset": {"message": "Choose one of the displayed light or display off delays."},
+    "invalid_indicator_option": {"message": "The battery indicator supports brightness and RGB color."},
+    "invalid_indicator_color": {"message": "Enter an RGB color with three components."},
+    "unsupported_station": {"message": "The selected Hoymiles account profile does not support this plant type."},
+    "battery_settings_refresh_failed": {"message": "Battery settings could not be read. Check the plant status in the Hoymiles app."},
     "battery_sleep_command_failed": {"message": "The battery command was not confirmed. Check the state in the S-Miles Home app before trying again."},
     "settings_refresh_wait": {"message": "Wait at least 30 seconds between manual settings refreshes."},
     "battery_setting_write_failed": {
@@ -127,6 +153,10 @@
       "enduser": {
         "title": "Plant options",
         "description": "Choose your plant’s timezone for daily energy boundaries. Optional history sensors publish sampled values. To reduce database rows, exclude their original sensors in Recorder and use history sensors for historical charts. Originals remain responsive; recording both does not save rows. Existing statistics are not transferred.",
+        "data_description": {
+          "history_interval": "Choose how often the optional history sensors publish a sample.",
+          "station_timezone": "Use the plant’s timezone for daily energy totals."
+        },
         "data": {
           "history_interval": "History sampling",
           "station_timezone": "Station timezone"
@@ -135,6 +165,15 @@
       "init": {
         "title": "Station settings",
         "description": "Compare the PV power sensor attributes pv and pv2 with the S-Miles Home app. Select another source only after confirming the match. Automatic preserves the existing behavior: pv2 when available, otherwise pv; zero is a valid value. This changes only the display in HA. Battery temperatures are read automatically at most every five minutes. Additional inverter telemetry is optional. Select the actual station timezone for daily boundaries and charts. Battery commands are disabled by default, including after an upgrade. Enable battery controls only if Home Assistant should change the mode, reserve SOC and separate charge/discharge cutoffs. Cutoffs and output power add reads every 30 minutes. Output power is bounded by the freshly reported maximum; the new control still needs device testing. Avoid simultaneous changes in the S-Miles Home app. Device controls additionally read heating and display settings every 30 minutes and are separately disabled by default. The heating switch permits automatic heating; it does not force the heater to run. Available lighting functions depend on the device. Optional history sensors publish sampled values. To reduce database rows, exclude their original sensors in Recorder and use history sensors for historical charts. Originals remain responsive; recording both does not save rows. Existing statistics are not transferred. A separate wake/sleep permission creates two buttons for exactly one identified AC battery controller. According to the app, sleep stops power input and output, including off-grid supply. Only cloud command completion is confirmed, not a continuously measured sleep state. No additional periodic requests.",
+        "data_description": {
+          "sleep_controls": "Enable the wake and sleep buttons for a supported AC battery controller.",
+          "device_controls": "Allow changes to heating permission, indicator light, and display settings.",
+          "battery_controls": "Allow supported battery and output-power settings to be changed.",
+          "pv_power_source": "Automatic uses pv2 when supplied, then falls back to pv.",
+          "inverter_details": "Read optional inverter temperature, grid frequency, and AC voltage.",
+          "history_interval": "Choose how often the optional history sensors publish a sample.",
+          "station_timezone": "Use the plant’s timezone for daily energy totals and chart requests."
+        },
         "data": {
           "sleep_controls": "Allow AC battery wake and sleep commands (beta)",
           "device_controls": "Allow device controls (heating, light and display; beta)",

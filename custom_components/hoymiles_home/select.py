@@ -3,29 +3,30 @@
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .battery import BATTERY_MODE_NAMES, writable_modes
+from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID, DOMAIN
-from .coordinator import HoymilesHomeCoordinator
+from .coordinator import HoymilesConfigEntry
 from .device_settings import OFF_DELAY_NEVER
 from .device_settings_entity import DeviceSettingsEntity
 from .errors import HoymilesError
 
+# Settings managers serialize writes and share the account request budget.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: HoymilesConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up battery setting selects."""
-    coordinator: HoymilesHomeCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     async_add_entities([HoymilesBatteryModeSelect(coordinator, entry)])
     if coordinator.device_controls:
         async_add_entities([
@@ -34,12 +35,9 @@ async def async_setup_entry(
         ])
 
 
-class HoymilesBatteryModeSelect(
-    CoordinatorEntity[HoymilesHomeCoordinator], SelectEntity
-):
+class HoymilesBatteryModeSelect(HoymilesEntity, SelectEntity):
     """Writable battery operating mode."""
 
-    _attr_has_entity_name = True
     _attr_translation_key = "battery_mode"
     _attr_entity_category = EntityCategory.CONFIG
 
@@ -47,12 +45,7 @@ class HoymilesBatteryModeSelect(
         super().__init__(coordinator)
         station_id = entry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{entry.entry_id}_battery_mode_control"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"station_{station_id}")},
-            manufacturer="Hoymiles",
-            name=f"S-Miles Home {station_id}",
-            model="S-Miles Home station",
-        )
+        self._attr_device_info = station_device_info(station_id)
 
     def _mode_options(self) -> dict[str, int]:
         settings = self.coordinator.battery_settings
@@ -100,7 +93,7 @@ class HoymilesBatteryModeSelect(
     async def async_select_option(self, option: str) -> None:
         mode = self._mode_options().get(option)
         if mode is None:
-            raise HomeAssistantError(
+            raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="battery_mode_unavailable",
                 translation_placeholders={"mode": option},
@@ -156,5 +149,5 @@ class HoymilesOffDelaySelect(DeviceSettingsEntity, SelectEntity):
         if option == "custom" and self.current_option == "custom":
             return  # Retain a duration set through the existing seconds number.
         if option not in OFF_DELAY_OPTIONS:
-            raise HomeAssistantError("Unsupported light/display off-delay preset")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_off_delay_preset")
         await self._async_change(self.manager.async_set_lighting({self.field: OFF_DELAY_OPTIONS[option]}))

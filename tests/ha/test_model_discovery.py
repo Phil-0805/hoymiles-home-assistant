@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient, HoymilesConnectionError
-from custom_components.hoymiles_home.const import DOMAIN
 from custom_components.hoymiles_home.diagnostics import async_get_config_entry_diagnostics
 from custom_components.hoymiles_home.inverter import inverter_model, inverter_ports
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
@@ -98,7 +97,7 @@ async def test_home_tree_is_enriched_before_entities_are_created(hass):
         coordinator.data = await coordinator._async_update_data()
         await hass.async_block_till_done()
     entry = SimpleNamespace(entry_id="existing", data={"station_id": 123})
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
     modules = [entity for entity in entities if isinstance(entity, HoymilesModuleSensor)]
@@ -118,7 +117,7 @@ async def test_diagnostics_export_no_raw_device_or_account_data(hass):
             "result": "identified", "source": "web_tree", "detail": "SECRET", "raw": "TOKEN"
         },
     }])
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["inverters"] == [{"model": "HMS-800-2WB", "queried_pv_ports": [1, 2],
                                     "discovery": {"result": "identified", "source": "web_tree"}}]
