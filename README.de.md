@@ -23,16 +23,12 @@ aktualisiert werden.
 
 [Neu in v0.6.1](docs/release-0.6.1.md) · [Upgrade-Hinweise](#update-auf-061)
 
-**Beta v0.6.2b5** lässt unabhängig bestätigte Home-Anlagen nach zwei eng definierten
-Antworten ohne Messwerte mit unverfügbaren Live-Sensoren laden. Frische, ausdrückliche
-PV-ohne-Batterie-Merkmale können Batterie-Leseabfragen auch ohne Modellnamen
-unterdrücken. Das sind Testkandidaten für #59/#61; die Gerätebestätigung steht aus.
-Die begrenzte Modellerkennungs-Wiederholung aus b4 und optionale Historien-Sensoren
-mit 10/15/30/60 Sekunden,
-während vorhandene Live-Sensoren schnell bleiben. Weniger Schreibvorgänge erfordern
-Recorder-Ausschlüsse; die Option ist standardmäßig aus. Die HMT-Erweiterung aus b1
-und der vom betroffenen Reporter bestätigte Home-Login-Fix aus b2 bleiben enthalten.
-Stable bleibt **v0.6.1**. [Beta-Hinweise und Testschritte](docs/release-0.6.2b5.md).
+**Beta v0.6.2b9** korrigiert die erneute Enduser-Anmeldung, verhindert doppelte
+Anlageneinträge über mehrere Konten hinweg und meldet Fehler beim Aktualisieren
+von Einstellungen in Home Assistant. Die Betareihe enthält außerdem HMT-Messwerte
+für sechs Eingänge, optionale Historien-Abtastung und separat freizugebende
+Aufweck- und Schlaftasten für AC-Batterien.
+Stable bleibt **v0.6.1**. [Beta-Hinweise und Testschritte](docs/release-0.6.2b9.md).
 
 [Installation](#installation) · [Funktionen](#funktionen) · [Steuerung](#steuerung) ·
 [Betatest](#beta-versionen-testen) · [Probleme](#probleme-untersuchen)
@@ -100,12 +96,15 @@ Behandlung. Die Verfügbarkeit der Cloud kann sämtliche Messwerte beeinflussen.
 
 Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home → Konfigurieren**:
 
-| Option | Aktiviert |
+| Option | Wirkung |
 | --- | --- |
 | **Batteriesteuerung freigeben** | Batteriemodus, Reserve-SOC, getrennte Schlussstufen und unterstützte Ausgangsleistungseinstellungen |
 | **Gerätesteuerung freigeben** | Heizungsfreigabe, LED- und Displayeinstellungen |
 | **Aufwecken und Ruhezustand der AC-Batterie erlauben (Beta)** | Ab v0.6.2b7: zwei separate Buttons bei genau einem erkannten AC-Batteriecontroller; Home-Profil |
 | **Zusätzliche Wechselrichter-Messwerte (Beta)** | Optionale Wechselrichtertemperatur, Frequenz und AC-Spannung, soweit verfügbar |
+| **Quelle der PV-Leistung** | Automatisch verwendet `pv2`, sofern geliefert, sonst `pv`. Eines der Cloud-Felder erst nach Vergleich mit der App fest auswählen. Null ist ein gültiger Messwert. Verfügbar für Home und Installer. |
+| **Zeitzone der Anlage** | Bestimmt die Tagesgrenze für Energiewerte und das Datum für Diagrammabrufe. Standard ist die Zeitzone von Home Assistant. Bei Abweichung die lokale Zeitzone der Anlage wählen. |
+| **Historien-Abtastung (Beta)** | Standardmäßig aus. Die optionalen Historiensensoren können Messwerte alle 10, 15, 30 oder 60 Sekunden veröffentlichen. Siehe die [Recorder-Anleitung](docs/history-sampling-usage.md#deutsch). |
 
 Schreibzugriffe sind standardmäßig deaktiviert. Änderungen lesen zuerst die
 aktuellen Einstellungen, erhalten zugehörige Werte und prüfen das Ergebnis durch
@@ -241,6 +240,24 @@ Enthält die Veröffentlichung **hoymiles_home.zip**, dessen Inhalt direkt nach
 Releases den enthaltenen Ordner `custom_components/hoymiles_home` nach
 `<config>/custom_components/` kopieren. Home Assistant neu starten und die
 Integration unter **Geräte & Dienste** hinzufügen.
+
+## Integration entfernen
+
+Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home** den
+Anlageneintrag über das Drei-Punkte-Menü löschen. Home Assistant entfernt die
+zugehörigen Geräte und Entitäten. Vor der Deinstallation der Dateien alle
+Anlageneinträge entfernen und Verweise in Dashboards, Automationen und der
+Recorder-Konfiguration prüfen.
+
+- Im **Marketplace** die Repository-Seite öffnen und **Deinstallieren** wählen. Falls
+  angeboten, entfernt **Löschen und deinstallieren** die restlichen Anlageneinträge
+  und die Dateien in einem Schritt. [Home-Assistant-Anleitung](https://www.home-assistant.io/integrations/marketplace/#uninstalling-a-repository)
+- In **HACS** das Repository öffnen, den Download entfernen und Home Assistant neu starten.
+- Bei **manueller Installation** `<config>/custom_components/hoymiles_home/` entfernen
+  und Home Assistant neu starten.
+
+In der Hoymiles-App ist keine Bereinigung nötig. Zuvor über Home Assistant
+geänderte Geräteeinstellungen bleiben wirksam.
 
 ## Station-ID finden
 

@@ -290,6 +290,7 @@ def test_no_guessed_generation_totals_or_units():
 
 @pytest.mark.parametrize("source", [SOURCE_USER, SOURCE_REAUTH])
 async def test_flow_can_select_enduser_and_preserves_station_identity(hass, client, source):
+    client.async_device_tree.side_effect = AssertionError("Enduser must validate station access without a tree")
     entry = MockConfigEntry(domain=DOMAIN, unique_id="synthetic@example.invalid_123", data={
         "username": "synthetic@example.invalid", "password": SECRET, "station_id": 123})
     if source == SOURCE_REAUTH:
@@ -310,6 +311,8 @@ async def test_flow_can_select_enduser_and_preserves_station_identity(hass, clie
     assert entry.unique_id == "synthetic@example.invalid_123"
     assert entry.data["client_profile"] == "enduser" and entry.data["station_id"] == 123
     assert factory.call_args.kwargs == {"profile": "enduser"}
+    client.async_validate_station.assert_awaited_once_with(123)
+    client.async_device_tree.assert_not_awaited()
 
 
 async def test_enduser_options_exclude_home_controls_and_unrelated_pv2_selection(hass):
@@ -339,10 +342,9 @@ async def test_sensor_setup_omits_home_controls_and_unimplemented_module_entitie
     coordinator = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True,
                                           device_controls=True, inverter_details=True)
     coordinator.inverters = [{"id": 7, "type": 3, "model_no": "HMS-2000-4WB"}]
-    hass.data.setdefault(DOMAIN, {})["synthetic"] = coordinator
     added = MagicMock()
     try:
-        await async_setup_entry(hass, SimpleNamespace(entry_id="synthetic", data={"station_id": 123}), added)
+        await async_setup_entry(hass, SimpleNamespace(entry_id="synthetic", data={"station_id": 123}, runtime_data=coordinator), added)
         entities = added.call_args.args[0]
         assert all(isinstance(entity, HoymilesStationSensor) for entity in entities)
         assert all(entity.entity_description.key not in {"ems", "brs", "battery_mode", "battery_settings_access"}
@@ -364,7 +366,7 @@ async def test_coordinator_publishes_es_sensors_and_never_starts_home_readers(ha
         device_controls=True, battery_temperatures=True, inverter_details=True)
     coordinator.update_interval = None
     coordinator.module_polling.start = MagicMock()
-    entities = [HoymilesStationSensor(coordinator, SimpleNamespace(entry_id="synthetic", data={"station_id": 123}), d)
+    entities = [HoymilesStationSensor(coordinator, SimpleNamespace(entry_id="synthetic", data={"station_id": 123}, runtime_data=coordinator), d)
                 for d in STATION_SENSORS if d.key in {"pv_power", "grid_power", "battery_power", "battery_soc"}]
     for entity in entities:
         entity.entity_id = "sensor.synthetic_" + entity.entity_description.key
@@ -390,8 +392,7 @@ async def test_coordinator_publishes_es_sensors_and_never_starts_home_readers(ha
         api.async_live.return_value = parse_live(es(), 5)
         coordinator.async_set_updated_data(await coordinator._async_update_data())
         assert hass.states.get("sensor.synthetic_pv_power").state == "123.5"
-        hass.data.setdefault(DOMAIN, {})["synthetic"] = coordinator
-        diagnostic = await async_get_config_entry_diagnostics(hass, SimpleNamespace(entry_id="synthetic"))
+        diagnostic = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=coordinator))
         assert diagnostic["client_profile"] == "enduser" and diagnostic["live_schema"] == "es"
         assert diagnostic["battery"]["enduser_direction"] == {
             "flow": "in", "reported_power_sign": "positive",

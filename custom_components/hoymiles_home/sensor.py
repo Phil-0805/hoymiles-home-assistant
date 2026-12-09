@@ -13,7 +13,6 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
     EntityCategory,
@@ -31,17 +30,20 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.restore_state import RestoreEntity, RestoredExtraData
 
 from .battery import BATTERY_MODE_STATES, battery_settings_attributes
+from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID, DOMAIN, CONF_HISTORY_INTERVAL, HISTORY_INTERVALS, HISTORY_FLUSH_SIGNAL
-from .coordinator import HoymilesHomeCoordinator
+from .coordinator import HoymilesConfigEntry
 from .energy import split_battery_power
 from .inverter import inverter_model, inverter_ports
 from .telemetry import (
     battery_activity, live_connected, live_power, number as _number, pv_power_details, status_codes,
 )
+
+# The coordinator refreshes measurements once for all entities.
+PARALLEL_UPDATES = 0
 
 LIVE_SENSOR_KEYS = {
     "pv_power", "load_power", "grid_power", "battery_power",
@@ -321,11 +323,11 @@ def _station_parent_id(coordinator, entry):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: HoymilesConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up sensor entities."""
-    coordinator: HoymilesHomeCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     enduser = getattr(getattr(coordinator, "client", None), "profile", "home") == "enduser"
     entities: list[SensorEntity] = [
         HoymilesStationSensor(coordinator, entry, description)
@@ -381,22 +383,16 @@ async def async_setup_entry(
         add_battery_sensors()
 
 
-class HoymilesStationSensor(CoordinatorEntity[HoymilesHomeCoordinator], SensorEntity):
+class HoymilesStationSensor(HoymilesEntity, SensorEntity):
     """A station-level sensor."""
 
-    _attr_has_entity_name = True
 
     def __init__(self, coordinator, entry, description: HoymilesDescription) -> None:
         super().__init__(coordinator)
         self.entity_description = description
         station_id = entry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"station_{station_id}")},
-            manufacturer="Hoymiles",
-            name=f"S-Miles Home {station_id}",
-            model="S-Miles Home station",
-        )
+        self._attr_device_info = station_device_info(station_id)
 
     @property
     def available(self) -> bool:
@@ -432,12 +428,11 @@ class HoymilesStationSensor(CoordinatorEntity[HoymilesHomeCoordinator], SensorEn
         return self.entity_description.attributes_fn(self.coordinator.data or {})
 
 
-class HoymilesHistorySensor(CoordinatorEntity[HoymilesHomeCoordinator], RestoreEntity, SensorEntity):
+class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
     """Publish snapshots locally; the original entity and cloud stay responsive."""
 
-    _attr_has_entity_name = True
 
-    def __init__(self, source: HoymilesStationSensor, entry: ConfigEntry, interval: int) -> None:
+    def __init__(self, source: HoymilesStationSensor, entry: HoymilesConfigEntry, interval: int) -> None:
         super().__init__(source.coordinator)
         self._source = source
         self._interval = interval
@@ -566,10 +561,9 @@ class HoymilesHistorySensor(CoordinatorEntity[HoymilesHomeCoordinator], RestoreE
             self._publish(value, cycle)
             self._next_sample = clock + self._interval
 
-class HoymilesModuleSensor(CoordinatorEntity[HoymilesHomeCoordinator], SensorEntity):
+class HoymilesModuleSensor(HoymilesEntity, SensorEntity):
     """A PV-input sensor."""
 
-    _attr_has_entity_name = True
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(
@@ -630,10 +624,9 @@ class HoymilesModuleSensor(CoordinatorEntity[HoymilesHomeCoordinator], SensorEnt
                 "fresh" if self.coordinator.module_is_fresh(self._inverter_id, self._port, self._quota) else "stale"}
 
 
-class HoymilesInverterDetailSensor(CoordinatorEntity[HoymilesHomeCoordinator], SensorEntity):
+class HoymilesInverterDetailSensor(HoymilesEntity, SensorEntity):
     """Optional read-only inverter telemetry from an explicitly enabled endpoint."""
 
-    _attr_has_entity_name = True
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator, entry, inverter, key, unit, device_class):
@@ -674,10 +667,9 @@ class HoymilesInverterDetailSensor(CoordinatorEntity[HoymilesHomeCoordinator], S
                 "fresh" if self.coordinator.module_polling.detail_is_fresh(self._inverter_id, self._key) else "stale"}
 
 
-class HoymilesBatteryTemperatureSensor(CoordinatorEntity[HoymilesHomeCoordinator], SensorEntity):
+class HoymilesBatteryTemperatureSensor(HoymilesEntity, SensorEntity):
     """Celsius temperature for one battery or expansion pack, never an inverter."""
 
-    _attr_has_entity_name = True
     _attr_translation_key = "battery_temperature"
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_device_class = SensorDeviceClass.TEMPERATURE
@@ -688,12 +680,7 @@ class HoymilesBatteryTemperatureSensor(CoordinatorEntity[HoymilesHomeCoordinator
         super().__init__(coordinator)
         self._serial = serial
         self._attr_unique_id = f"{entry.entry_id}_battery_{serial}_temperature"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"station_{entry.data[CONF_STATION_ID]}")},
-            manufacturer="Hoymiles",
-            name=f"S-Miles Home {entry.data[CONF_STATION_ID]}",
-            model="S-Miles Home station",
-        )
+        self._attr_device_info = station_device_info(entry.data[CONF_STATION_ID])
 
     @property
     def available(self):

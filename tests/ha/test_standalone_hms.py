@@ -62,6 +62,7 @@ async def test_standalone_skips_battery_settings_and_temperatures_but_reads_outp
 @pytest.mark.parametrize("tree", [[], [{"id": 99, "type": 3}], [*TREE, {"type": 12, "id": 1}]])
 async def test_unknown_or_battery_tree_retains_existing_settings_reader(hass, tree):
     api = AsyncMock()
+    api.async_battery_settings.return_value = {"readable": True}
     coordinator = HoymilesHomeCoordinator(hass, api, 123)
     coordinator.device_tree = tree
     try:

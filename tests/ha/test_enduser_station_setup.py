@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
@@ -43,7 +44,7 @@ async def test_setup_validates_exact_station_without_requesting_device_tree(hass
     (ok(None), "invalid_station_response"),
 ])
 async def test_manual_setup_still_rejects_wrong_or_unknown_station(hass, response, error):
-    api = ready(response)
+    api = ready(response, ok({"id": 123, "classify": 5}))
     api.async_login = AsyncMock()
     api.async_list_stations = AsyncMock(return_value=[])
     forbid_device_tree(api)
@@ -53,8 +54,32 @@ async def test_manual_setup_still_rejects_wrong_or_unknown_station(hass, respons
             "username": "synthetic@example.invalid", "password": SECRET, "client_profile": "enduser"})
         assert result["step_id"] == "manual_station"
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {"station_id": 123})
-    assert result["type"] is FlowResultType.FORM and result["errors"] == {"base": error}
+        assert result["type"] is FlowResultType.FORM and result["errors"] == {"base": error}
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"station_id": 123})
+        assert result["result"].unique_id == "synthetic@example.invalid_123"
+        await hass.async_block_till_done()
     api.async_device_tree.assert_not_awaited()
+
+
+@pytest.mark.parametrize("live_address_missing", [False, True])
+async def test_unsupported_enduser_classification_is_permanent_at_setup(hass, live_address_missing):
+    error = CloudDiagnosticError("unsupported_profile_operation", "Unsupported Enduser station classification")
+    api = ready()
+    api.async_live = AsyncMock(side_effect=(
+        CloudDiagnosticError("missing_uri", "synthetic") if live_address_missing else error
+    ))
+    api.async_validate_station = AsyncMock(side_effect=error)
+    coordinator = HoymilesHomeCoordinator(hass, api, 123)
+    try:
+        with pytest.raises(ConfigEntryError) as exc:
+            await coordinator._async_update_data()
+        assert exc.value.translation_key == "unsupported_station"
+        if live_address_missing:
+            api.async_validate_station.assert_awaited_once_with(123)
+        else:
+            api.async_validate_station.assert_not_awaited()
+    finally:
+        await coordinator.async_shutdown()
 
 
 async def test_runtime_reads_live_and_totals_without_optional_tree(hass):

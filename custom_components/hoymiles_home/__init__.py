@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -12,19 +11,30 @@ from homeassistant.util import dt as dt_util
 
 from .api import HoymilesHomeClient
 from .cloud_runtime import AccountPool
-from .const import CONF_BATTERY_CONTROLS, CONF_DEVICE_CONTROLS, CONF_INVERTER_DETAILS, CONF_STATION_ID, CONF_STATION_TIMEZONE, DOMAIN, PLATFORMS
-from .coordinator import HoymilesHomeCoordinator
-from .device_migration import (
-    async_migrate_battery_temperatures, async_remove_obsolete_charge_limit_entities,
-    async_remove_obsolete_max_power_sensor, async_remove_last_inverter_temperature_sensors,
+from .const import (
+    CONF_BATTERY_CONTROLS,
+    CONF_CLIENT_PROFILE,
+    CONF_DEVICE_CONTROLS,
+    CONF_INVERTER_DETAILS,
+    CONF_SLEEP_CONTROLS,
+    CONF_STATION_ID,
+    CONF_STATION_TIMEZONE,
+    DOMAIN,
+    HISTORY_FLUSH_SIGNAL,
+    PLATFORMS,
 )
+from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
+from .device_migration import (
+    async_migrate_battery_temperatures,
+    async_remove_last_inverter_temperature_sensors,
+    async_remove_obsolete_charge_limit_entities,
+    async_remove_obsolete_max_power_sensor,
+)
+from .entity import station_device_info
 from .telemetry import PV_POWER_SOURCE
-from .const import CONF_CLIENT_PROFILE
-from .const import CONF_SLEEP_CONTROLS
-from .const import HISTORY_FLUSH_SIGNAL
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> bool:
     """Set up from a config entry."""
     domain_data = hass.data.setdefault(DOMAIN, {})
     pool = domain_data.setdefault("_accounts", AccountPool())
@@ -50,15 +60,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             inverter_details=entry.options.get(CONF_INVERTER_DETAILS, False),
             station_timezone=station_timezone,
         )
+        entry.runtime_data = coordinator
         await coordinator.async_initialize()
         await coordinator.async_config_entry_first_refresh()
-        domain_data[entry.entry_id] = coordinator
         # Register the station before child platforms resolve its registry ID.
         dr.async_get(hass).async_get_or_create(
             config_entry_id=entry.entry_id,
-            identifiers={(DOMAIN, f"station_{entry.data[CONF_STATION_ID]}")},
-            manufacturer="Hoymiles", name=f"S-Miles Home {entry.data[CONF_STATION_ID]}",
-            model="S-Miles Home station",
+            **station_device_info(entry.data[CONF_STATION_ID]),
         )
         async_remove_obsolete_charge_limit_entities(hass, entry)
         async_remove_obsolete_max_power_sensor(hass, entry)
@@ -66,9 +74,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_migrate_battery_temperatures(hass, entry)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
-        domain_data.pop(entry.entry_id, None)
         pool.release(account_key)
         if coordinator is not None:
+            del entry.runtime_data
             await coordinator.async_shutdown()
         raise
     entry.async_on_unload(lambda: pool.release(account_key))
@@ -76,17 +84,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_reload_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> None:
     """Apply options through the normal unload/save/reload path."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> bool:
     """Unload a config entry."""
     async_dispatcher_send(hass, HISTORY_FLUSH_SIGNAL.format(entry.entry_id))
     if await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        await hass.data[DOMAIN][entry.entry_id].async_shutdown()
-        await hass.data[DOMAIN][entry.entry_id].async_save_energy()
-        hass.data[DOMAIN].pop(entry.entry_id)
+        await entry.runtime_data.async_shutdown()
+        await entry.runtime_data.async_save_energy()
         return True
     return False

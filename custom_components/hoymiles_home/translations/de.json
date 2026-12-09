@@ -5,6 +5,10 @@
       "reauth_confirm": {
         "title": "S-Miles Home erneut anmelden",
         "description": "Das Passwort für das bestehende Konto erneut eingeben. Anlage, Entitäten und Verlauf bleiben erhalten.",
+        "data_description": {
+          "password": "Gib das aktuelle Passwort des vorhandenen Hoymiles-Kontos ein.",
+          "client_profile": "Wähle die Hoymiles-App, die du mit diesem Konto verwendest."
+        },
         "data": {
           "password": "Passwort",
           "client_profile": "Kontotyp"
@@ -13,6 +17,11 @@
       "user": {
         "title": "Mit S-Miles Home verbinden",
         "description": "Mit dem Kontotyp deiner offiziellen App anmelden: S-Miles Home, S-Miles Installer oder S-Miles Enduser. Installer und Enduser sind experimentell und unterstützen nur Messwerte; keine Steuerungen oder zusätzlichen Gerätedaten.",
+        "data_description": {
+          "username": "Gib die E-Mail-Adresse ein, mit der du dich in der gewählten Hoymiles-App anmeldest.",
+          "password": "Gib das Passwort dieses Kontos ein.",
+          "client_profile": "Wähle die App, in der du die Anlage bereits öffnen kannst."
+        },
         "data": {
           "username": "E-Mail",
           "password": "Passwort",
@@ -22,6 +31,9 @@
       "select_station": {
         "title": "Anlage auswählen",
         "description": "Wähle eine Anlage anhand von Name und Station-ID. Du kannst alternativ eine numerische Station-ID direkt in das Auswahlfeld eingeben. Verwende keine Wechselrichter-Seriennummer.",
+        "data_description": {
+          "station_id": "Wähle eine Anlage oder gib die numerische ID aus ihrer Detailansicht ein."
+        },
         "data": {
           "station_id": "Anlage (Station-ID)"
         }
@@ -29,6 +41,9 @@
       "manual_station": {
         "title": "Station-ID manuell eingeben",
         "description": "Gib die numerische Station-ID deiner Anlage ein. Du findest sie in S-Miles Cloud nach Auswahl der Anlage in der URL der Detailseite. Sie ist nicht die Seriennummer des Wechselrichters.",
+        "data_description": {
+          "station_id": "Verwende die numerische ID aus der URL der Anlagendetails."
+        },
         "data": {
           "station_id": "Station-ID"
         }
@@ -46,10 +61,21 @@
       "invalid_station_id": "Gib eine positive numerische Station-ID ein."
     },
     "abort": {
-      "already_configured": "Diese Anlage ist bereits eingerichtet"
+      "already_configured": "Diese Anlage ist bereits eingerichtet",
+      "already_in_progress": "Diese Anlage wird gerade bereits eingerichtet."
     }
   },
   "exceptions": {
+    "device_settings_refresh_failed": {"message": "Ein Teil der angeforderten Einstellungen konnte nicht aktualisiert werden. Prüfe den Anlagenstatus in der Hoymiles-App."},
+    "invalid_reserve_soc": {"message": "Gib für die Reserve einen ganzzahligen Prozentwert von 10 bis 100 ein."},
+    "invalid_device_setting_value": {"message": "Gib eine ganze Zahl im angezeigten Bereich ein."},
+    "invalid_battery_cutoff": {"message": "Gib für die Batterieschlussstufe einen ganzzahligen Prozentwert im unterstützten Bereich ein."},
+    "invalid_output_power": {"message": "Gib eine ganzzahlige Ausgangsleistung von mindestens 100 Watt ein."},
+    "invalid_off_delay_preset": {"message": "Wähle eine der angezeigten Ausschaltzeiten für Licht oder Display."},
+    "invalid_indicator_option": {"message": "Die Batterieanzeige unterstützt Helligkeit und RGB-Farbe."},
+    "invalid_indicator_color": {"message": "Gib eine RGB-Farbe mit drei Komponenten ein."},
+    "unsupported_station": {"message": "Der Anlagentyp wird für das gewählte Hoymiles-Kontoprofil nicht unterstützt."},
+    "battery_settings_refresh_failed": {"message": "Die Batterieeinstellungen konnten nicht gelesen werden. Prüfe den Anlagenstatus in der Hoymiles-App."},
     "battery_sleep_command_failed": {"message": "Der Batteriebefehl wurde nicht bestätigt. Prüfe den Zustand in der S-Miles Home App, bevor du es erneut versuchst."},
     "settings_refresh_wait": {"message": "Bitte warte mindestens 30 Sekunden zwischen manuellen Aktualisierungen."},
     "battery_setting_write_failed": {
@@ -127,6 +153,10 @@
       "enduser": {
         "title": "Anlagenoptionen",
         "description": "Wähle die Zeitzone deiner Anlage für die Tagesgrenzen der Energiewerte. Optionale Historien-Sensoren behalten nur Stichproben. Zur Datenbankentlastung die zugehörigen Originalsensoren gezielt im Recorder ausschließen und für Verlaufsgrafiken die Historien-Sensoren verwenden. Die Originale bleiben schnell; beide aufzuzeichnen spart keine Einträge. Bestehende Statistik wird nicht übertragen.",
+        "data_description": {
+          "history_interval": "Lege fest, wie oft die optionalen Historiensensoren einen Messwert veröffentlichen.",
+          "station_timezone": "Verwende für die Tagesenergiewerte die Zeitzone der Anlage."
+        },
         "data": {
           "history_interval": "Historien-Abtastung",
           "station_timezone": "Zeitzone der Anlage"
@@ -135,6 +165,15 @@
       "init": {
         "title": "Anlageneinstellungen",
         "description": "Vergleiche die Attribute pv und pv2 des Sensors PV-Leistung mit der S-Miles-Home-App. Wähle eine andere Quelle nur, wenn der Vergleich das bestätigt. Automatisch behält das bisherige Verhalten bei: pv2, falls verfügbar, sonst pv; auch 0 ist ein gültiger Wert. Die Auswahl ändert nur die Anzeige in HA. Batterietemperaturen werden automatisch höchstens alle fünf Minuten gelesen. Zusätzliche Wechselrichterwerte sind optional. Wähle die tatsächliche Zeitzone der Anlage für Tagesgrenzen und Diagramme. Batteriebefehle sind standardmäßig gesperrt, auch nach einem Update. Aktiviere die Batteriesteuerung nur, wenn Home Assistant Modus, Reserve-SOC und die separaten Lade-/Entladeschlussstufen ändern darf. Schlussstufen und Ausgangsleistung werden zusätzlich alle 30 Minuten gelesen. Die Ausgangsleistung ist auf den frisch gemeldeten Höchstwert begrenzt; die neue Steuerung benötigt noch einen Gerätetest. Gleichzeitige Änderungen in der S-Miles-Home-App vermeiden. Gerätesteuerung liest zusätzlich Heizungs- und Displayeinstellungen alle 30 Minuten. Sie ist separat standardmäßig gesperrt. Der Heizungsschalter erlaubt das automatische Heizen; er erzwingt keinen laufenden Heizbetrieb. Je nach Gerät sind nicht alle Lichtfunktionen verfügbar. Optionale Historien-Sensoren behalten nur Stichproben. Zur Datenbankentlastung die zugehörigen Originalsensoren gezielt im Recorder ausschließen und für Verlaufsgrafiken die Historien-Sensoren verwenden. Die Originale bleiben schnell; beide aufzuzeichnen spart keine Einträge. Bestehende Statistik wird nicht übertragen. Die separate Freigabe für Aufwecken/Ruhezustand erstellt zwei Buttons für genau einen erkannten AC-Batteriecontroller. Ruhezustand stoppt laut App Energieeingang und -ausgang, einschließlich Inselversorgung. Bestätigt wird nur der Cloud-Befehlsstatus, kein dauerhaft gemessener Ruhezustand. Keine zusätzlichen regelmäßigen Abrufe.",
+        "data_description": {
+          "sleep_controls": "Aktiviere die Aufweck- und Schlaftasten für einen unterstützten AC-Batteriecontroller.",
+          "device_controls": "Erlaube Änderungen an Heizungsfreigabe, Licht und Display.",
+          "battery_controls": "Erlaube Änderungen an unterstützten Batterie- und Ausgangsleistungseinstellungen.",
+          "pv_power_source": "Automatisch verwendet pv2, sofern vorhanden, sonst pv.",
+          "inverter_details": "Lies optional Wechselrichtertemperatur, Netzfrequenz und AC-Spannung.",
+          "history_interval": "Lege fest, wie oft die optionalen Historiensensoren einen Messwert veröffentlichen.",
+          "station_timezone": "Verwende die Zeitzone der Anlage für Tagesenergiewerte und Diagrammabrufe."
+        },
         "data": {
           "sleep_controls": "Aufwecken und Ruhezustand der AC-Batterie erlauben (Beta)",
           "device_controls": "Gerätesteuerung freigeben (Heizung, Licht und Display; Beta)",

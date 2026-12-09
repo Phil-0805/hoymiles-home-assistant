@@ -8,9 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
+from custom_components.hoymiles_home.button import HoymilesRefreshDeviceSettingsButton
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.device_settings import (
     light_target, light_update, parse_heating, parse_lighting, settings_equal,
@@ -133,6 +134,10 @@ async def test_heating_switch_is_permission_with_readback(controls):
     api.async_write_heating_settings.assert_awaited_once_with(123, 1)
     assert entity.is_on is True
     assert entity.extra_state_attributes is None
+    api.async_heating_settings.side_effect = [{"enable": 1}, {"enable": 0}]
+    await entity.async_turn_off()
+    assert api.async_write_heating_settings.await_args.args == (123, 0)
+    assert entity.is_on is False
 
 
 async def test_concurrent_changes_take_new_snapshots(controls):
@@ -205,6 +210,45 @@ async def test_refresh_coalesces_and_cache_expires(controls):
     assert await manager.async_refresh() is False
     manager.updated["heating"] = datetime.now(UTC) - timedelta(minutes=61)
     assert not manager.available("heating")
+
+
+async def test_manual_refresh_reports_partial_failure_and_preserves_success(controls, freezer):
+    coordinator, api, manager = controls
+    button = HoymilesRefreshDeviceSettingsButton(coordinator, ENTRY)
+    api.async_heating_settings.return_value = {"enable": 1}
+    api.async_light_display_settings.side_effect = HoymilesConnectionError("synthetic light read failure")
+    with pytest.raises(HomeAssistantError) as failed:
+        await button.async_press()
+    assert failed.value.translation_key == "device_settings_refresh_failed"
+    assert manager.heating == {"enable": 1}
+    assert manager.available("heating") and not manager.available("lighting")
+    with pytest.raises(HomeAssistantError) as cooldown:
+        await button.async_press()
+    assert cooldown.value.translation_key == "settings_refresh_wait"
+    api.async_heating_settings.assert_awaited_once()
+    api.async_light_display_settings.assert_awaited_once()
+    api.async_light_display_settings.side_effect = None
+    freezer.tick(timedelta(seconds=31))
+    await button.async_press()
+    assert manager.available("lighting")
+    api.async_write_heating_settings.assert_not_awaited()
+    api.async_write_light_display_settings.assert_not_awaited()
+
+
+async def test_entity_input_errors_are_localized_without_contacting_cloud(controls):
+    coordinator, api, _ = controls
+    light = HoymilesIndicatorLight(coordinator, ENTRY)
+    number = HoymilesDeviceSettingNumber(coordinator, ENTRY, "display_brightness", "ldb", 100, "%")
+    for action, key in (
+        (light.async_turn_on(rgb_color=(1, 2)), "invalid_indicator_color"),
+        (light.async_turn_off(effect="synthetic"), "invalid_indicator_option"),
+        (number.async_set_native_value(10.5), "invalid_device_setting_value"),
+    ):
+        with pytest.raises(ServiceValidationError) as error:
+            await action
+        assert error.value.translation_key == key
+    api.async_light_display_settings.assert_not_awaited()
+    api.async_write_light_display_settings.assert_not_awaited()
 
 
 async def test_rate_limit_stops_followup_and_respects_pause(controls):
@@ -344,14 +388,14 @@ async def test_light_read_rejects_wrong_station():
 async def test_platforms_are_opt_in_and_create_expected_controls(controls, hass):
     from custom_components.hoymiles_home import light, switch, number, button
     coordinator, _, _ = controls
-    hass.data.setdefault("hoymiles_home", {})[ENTRY.entry_id] = coordinator
+    entry = SimpleNamespace(**vars(ENTRY), runtime_data=coordinator)
     entities = []
     for platform in (light, switch, number, button):
-        await platform.async_setup_entry(hass, ENTRY, entities.extend)
+        await platform.async_setup_entry(hass, entry, entities.extend)
     assert len(entities) == 8  # Reserve SOC, existing refresh and six opt-in additions.
     assert len({entity.unique_id for entity in entities}) == 8
     coordinator.device_controls = False
     entities = []
     for platform in (light, switch, number, button):
-        await platform.async_setup_entry(hass, ENTRY, entities.extend)
+        await platform.async_setup_entry(hass, entry, entities.extend)
     assert len(entities) == 2

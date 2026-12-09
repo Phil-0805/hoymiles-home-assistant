@@ -26,6 +26,10 @@ agent to test these changes.
 | Device-setting write readback | At most 3 reads, 3 seconds between attempts, never resubmit the write |
 | Battery-mode write confirmation | Existing 8 attempts, 3 seconds between attempts, never resubmit the write |
 
+Manual refreshes report when a requested setting could not be read. In a batch,
+successful reads remain available even if another setting fails. Simultaneous
+manual requests still share the in-flight read and its result.
+
 Every HTTP request, including command submission, status polls, fresh-read
 preflight and readback, uses the shared account budget. TLS, redirect restrictions
 and server pauses are unchanged. HTTP 429 uses Retry-After; the account runtime

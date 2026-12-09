@@ -1006,25 +1006,6 @@ class HoymilesHomeClient:
             self._cloud_report("work_mode_read", "invalid_work_mode_settings", status)
             raise HoymilesConnectionError(str(err)) from err
 
-    async def _async_write_battery_settings_request(
-        self, payload: dict[str, Any]
-    ) -> None:
-        """Submit and verify one action-1013 write request."""
-        response = await self._json(
-            f"{DATA_BASE_URL}/pvm-ctl/api/0/dev/setting/write",
-            payload,
-        )
-        result = self._unwrap(response)
-        if type(result) not in (str, int) or not str(result) or len(str(result)) > 256:
-            raise HoymilesConnectionError(
-                "Battery settings write returned no command id"
-            )
-        status = await self._async_poll_battery_settings_job(str(result))
-        if type(status.get("code")) is not int or status["code"] != 0:
-            raise HoymilesConnectionError(
-                "Battery settings write failed"
-            )
-
     async def _async_verify_battery_settings(
         self, station_id: int, settings: dict[str, Any]
     ) -> dict[str, Any]:
@@ -1200,7 +1181,7 @@ class HoymilesHomeClient:
                 {"action": WORK_MODE_SETTINGS_ACTION, "data": {"sid": station_id, **command_data}},
             )
             job_id = self._unwrap(response)
-            if not isinstance(job_id, (str, int)):
+            if type(job_id) not in (str, int) or not str(job_id) or len(str(job_id)) > 256:
                 raise HoymilesConnectionError("Work mode write returned no command id")
             status = await self._async_poll_station_setting_job(str(job_id))
             if status.get("code") != 0:

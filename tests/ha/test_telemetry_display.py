@@ -106,7 +106,7 @@ async def test_battery_diagnostics_exclude_raw_payloads_and_error_text(hass):
             "raw_payload": "SECRET", "mode": 1,
         },
     )
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["pv_power"] == {"selection": "pv", "source": "pv", "value": 500, "pv": 500, "pv2": 0}
     assert result["battery"]["raw_status_codes"] == {"ems": 7, "brs": 2, "chs": None, "bhs": 0}

@@ -1,15 +1,19 @@
 """RGB and brightness settings for the battery's indicator strip."""
 
 from homeassistant.components.light import ATTR_BRIGHTNESS, ATTR_RGB_COLOR, ColorMode, LightEntity
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ServiceValidationError
 
 from .const import DOMAIN
+from .coordinator import HoymilesConfigEntry
 from .device_settings import STRIP_FIELDS
 from .device_settings_entity import DeviceSettingsEntity
 
+# The settings manager serializes writes to the indicator.
+PARALLEL_UPDATES = 0
 
-async def async_setup_entry(hass, entry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+
+async def async_setup_entry(hass, entry: HoymilesConfigEntry, async_add_entities):
+    coordinator = entry.runtime_data
     if coordinator.device_controls:
         async_add_entities([HoymilesIndicatorLight(coordinator, entry)])
 
@@ -40,16 +44,16 @@ class HoymilesIndicatorLight(DeviceSettingsEntity, LightEntity):
 
     async def async_turn_on(self, **kwargs):
         if not kwargs.keys() <= {ATTR_BRIGHTNESS, ATTR_RGB_COLOR}:
-            raise HomeAssistantError("Unsupported battery indicator option")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_indicator_option")
         updates = {"slb": kwargs[ATTR_BRIGHTNESS]} if ATTR_BRIGHTNESS in kwargs else {}
         if ATTR_RGB_COLOR in kwargs:
             color = kwargs[ATTR_RGB_COLOR]
             if not isinstance(color, (tuple, list)) or len(color) != 3:
-                raise HomeAssistantError("Invalid battery indicator color")
+                raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_indicator_color")
             updates.update(zip(("r", "g", "b"), color))
         await self._async_change(self.manager.async_set_lighting(updates, turn_on=True))
 
     async def async_turn_off(self, **kwargs):
         if kwargs:
-            raise HomeAssistantError("Unsupported battery indicator option")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_indicator_option")
         await self._async_change(self.manager.async_set_lighting({"slb": 0}))

@@ -38,7 +38,7 @@ async def test_setup_awaits_zone_resolution_and_passes_tzinfo(hass, selected, re
         assert await real_setup_entry(hass, entry)
     resolve.assert_awaited_once_with(selected or hass.config.time_zone)
     assert constructor.call_args.kwargs["station_timezone"] is expected
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.station_timezone is expected
     assert coordinator.module_polling.timezone is expected
     await coordinator.async_shutdown()

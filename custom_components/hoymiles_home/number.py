@@ -3,28 +3,29 @@
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID, DOMAIN
-from .coordinator import HoymilesHomeCoordinator
+from .coordinator import HoymilesConfigEntry
 from .device_settings import OFF_DELAY_FIELDS, OFF_DELAY_NEVER
 from .device_settings_entity import DeviceSettingsEntity
 from .errors import HoymilesError
 
+# Settings managers serialize writes and share the account request budget.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: HoymilesConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up battery setting numbers."""
-    coordinator: HoymilesHomeCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     async_add_entities([
         HoymilesBatteryReserveSocNumber(coordinator, entry),
     ])
@@ -42,12 +43,9 @@ async def async_setup_entry(
         ])
 
 
-class HoymilesBatteryReserveSocNumber(
-    CoordinatorEntity[HoymilesHomeCoordinator], NumberEntity
-):
+class HoymilesBatteryReserveSocNumber(HoymilesEntity, NumberEntity):
     """Writable reserve SOC for the active battery mode."""
 
-    _attr_has_entity_name = True
     _setting_key = "reserve_soc"
     _attr_translation_key = "battery_reserve_soc"
     _attr_entity_category = EntityCategory.CONFIG
@@ -60,12 +58,7 @@ class HoymilesBatteryReserveSocNumber(
         super().__init__(coordinator)
         station_id = entry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{entry.entry_id}_battery_{self._setting_key}_control"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"station_{station_id}")},
-            manufacturer="Hoymiles",
-            name=f"S-Miles Home {station_id}",
-            model="S-Miles Home station",
-        )
+        self._attr_device_info = station_device_info(station_id)
 
     @property
     def available(self) -> bool:
@@ -94,7 +87,7 @@ class HoymilesBatteryReserveSocNumber(
 
     async def async_set_native_value(self, value: float) -> None:
         if (type(value) not in (int, float) or not 10 <= value <= 100 or int(value) != value):
-            raise HomeAssistantError("Reserve SOC must be a whole percentage from 10 to 100")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_reserve_soc")
         try:
             await self.coordinator.async_set_battery_reserve_soc(int(value))
         except HoymilesError as err:
@@ -130,7 +123,7 @@ class HoymilesDeviceSettingNumber(DeviceSettingsEntity, NumberEntity):
     async def async_set_native_value(self, value):
         if (isinstance(value, bool) or not isinstance(value, (int, float))
                 or not 0 <= value <= self.native_max_value or int(value) != value):
-            raise HomeAssistantError("Device setting must be a whole value within its displayed range")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_device_setting_value")
         raw = round(value * 255 / 100) if self.field == "ldb" else int(value)
         await self._async_change(self.manager.async_set_lighting({self.field: raw}))
 
@@ -166,7 +159,7 @@ class HoymilesBatteryCutoffNumber(DeviceSettingsEntity, NumberEntity):
 
     async def async_set_native_value(self, value):
         if (type(value) not in (int, float) or not 10 <= value <= 100 or int(value) != value):
-            raise HomeAssistantError("Battery cutoff must be a whole percentage within its supported range")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_battery_cutoff")
         await self._async_change(self.manager.async_set_cutoff(self.field, int(value)))
 
 
@@ -207,5 +200,5 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
     async def async_set_native_value(self, value):
         if (type(value) not in (int, float) or not 100 <= value <= 2**31 - 1
                 or int(value) != value):
-            raise HomeAssistantError("Output power must be a whole watt value of at least 100 W")
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_output_power")
         await self._async_change(self.manager.async_set_power(int(value)))

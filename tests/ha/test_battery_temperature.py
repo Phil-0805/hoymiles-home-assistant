@@ -122,9 +122,8 @@ async def test_dynamic_entities_share_station_device_and_keep_private_diagnostic
     api = AsyncMock()
     coordinator = HoymilesHomeCoordinator(hass, api, 123, battery_temperatures=True)
     coordinator.data = {"live": {"con": 1}}
-    hass.data.setdefault(DOMAIN, {})["entry"] = coordinator
     unload = []
-    entry = SimpleNamespace(entry_id="entry", data={"station_id": 123}, async_on_unload=unload.append)
+    entry = SimpleNamespace(entry_id="entry", data={"station_id": 123}, async_on_unload=unload.append, runtime_data=coordinator)
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
     assert not any(isinstance(e, HoymilesBatteryTemperatureSensor) for e in entities)

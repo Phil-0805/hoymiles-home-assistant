@@ -5,13 +5,13 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Any
 from zoneinfo import available_timezones
-from homeassistant.core import callback
 
 import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -24,12 +24,22 @@ from homeassistant.helpers.selector import (
 )
 
 from .api import HoymilesAuthError, HoymilesConnectionError, HoymilesHomeClient
-from .const import CONF_BATTERY_CONTROLS, CONF_DEVICE_CONTROLS, CONF_BATTERY_TEMPERATURES, CONF_INVERTER_DETAILS, CONF_STATION_ID, CONF_STATION_TIMEZONE, DOMAIN
-from .telemetry import PV_POWER_SOURCE, PV_POWER_SOURCES
-from .const import CONF_CLIENT_PROFILE, CLIENT_PROFILES
-from .const import CONF_SLEEP_CONTROLS
-from .const import CONF_HISTORY_INTERVAL, HISTORY_INTERVALS
 from .cloud_logging import log_failure
+from .const import (
+    CLIENT_PROFILES,
+    CONF_BATTERY_CONTROLS,
+    CONF_BATTERY_TEMPERATURES,
+    CONF_CLIENT_PROFILE,
+    CONF_DEVICE_CONTROLS,
+    CONF_HISTORY_INTERVAL,
+    CONF_INVERTER_DETAILS,
+    CONF_SLEEP_CONTROLS,
+    CONF_STATION_ID,
+    CONF_STATION_TIMEZONE,
+    DOMAIN,
+    HISTORY_INTERVALS,
+)
+from .telemetry import PV_POWER_SOURCE, PV_POWER_SOURCES
 
 
 def _profile_selector(default="home"):
@@ -52,6 +62,29 @@ def _history_selector(options):
 def _time_zone_options() -> list[str]:
     """Enumerate the timezone database once, only from the executor."""
     return sorted(available_timezones())
+
+
+async def _async_has_station_access(
+    client: HoymilesHomeClient, profile: str, station_id: int,
+) -> bool:
+    """Use the same station validation for setup and reauthentication."""
+    if profile == "enduser":
+        await client.async_validate_station(station_id)
+        return True
+    tree = await client.async_device_tree(station_id)
+    return isinstance(tree, (list, dict)) and bool(tree)
+
+
+def _station_error(error: HoymilesConnectionError) -> str:
+    reason = getattr(error, "reason", None)
+    if reason == "unsupported_profile_operation":
+        return "unsupported_station"
+    if reason in {
+        "invalid_enduser_metadata", "invalid_enduser_station_id",
+        "invalid_enduser_classification", "invalid_enduser_tree",
+    }:
+        return "invalid_station_response"
+    return "cannot_connect"
 
 
 class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -85,14 +118,14 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
             try:
                 await client.async_login()
-                if not await client.async_device_tree(entry.data[CONF_STATION_ID]):
+                if not await _async_has_station_access(client, profile, entry.data[CONF_STATION_ID]):
                     errors["base"] = "invalid_station"
             except HoymilesAuthError as err:
                 log_failure("reauthentication", err)
                 errors["base"] = "invalid_auth"
             except HoymilesConnectionError as err:
                 log_failure("reauthentication", err)
-                errors["base"] = "cannot_connect"
+                errors["base"] = _station_error(err)
             if not errors:
                 updates = {CONF_PASSWORD: user_input[CONF_PASSWORD]}
                 if profile != "home" or CONF_CLIENT_PROFILE in entry.data:
@@ -216,7 +249,9 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="manual_station",
             data_schema=vol.Schema(
-                {vol.Required(CONF_STATION_ID): vol.All(vol.Coerce(int), vol.Range(min=1))}
+                # Keep the submitted digits intact for the same strict check used
+                # by the dropdown, including stations above JS's safe integer range.
+                {vol.Required(CONF_STATION_ID): vol.Coerce(str)}
             ),
             errors=errors,
         )
@@ -240,23 +275,16 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors[CONF_STATION_ID] = "invalid_station_id"
         else:
             try:
-                if self._credentials.get(CONF_CLIENT_PROFILE) == "enduser":
-                    await self._client.async_validate_station(station_id)
-                else:
-                    devices = await self._client.async_device_tree(station_id)
-                    if not devices:
-                        errors["base"] = "invalid_station"
+                if not await _async_has_station_access(
+                    self._client, self._credentials.get(CONF_CLIENT_PROFILE, "home"), station_id,
+                ):
+                    errors["base"] = "invalid_station"
             except HoymilesAuthError as err:
                 log_failure("station_validation", err)
                 return await self._async_login_form_with_error()
             except HoymilesConnectionError as err:
                 log_failure("station_validation", err)
-                reason = getattr(err, "reason", None)
-                errors["base"] = ("unsupported_station" if reason == "unsupported_profile_operation"
-                                  else "invalid_station_response" if reason in {
-                                      "invalid_enduser_metadata", "invalid_enduser_station_id",
-                                      "invalid_enduser_classification", "invalid_enduser_tree"}
-                                  else "cannot_connect")
+                errors["base"] = _station_error(err)
             except Exception as err:  # noqa: BLE001
                 log_failure("station_validation", err)
                 errors["base"] = "unknown"
@@ -266,6 +294,17 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     f"{self._credentials[CONF_USERNAME].lower()}_{station_id}"
                 )
                 self._abort_if_unique_id_configured()
+                if any(
+                    type(entry.data.get(CONF_STATION_ID)) is int
+                    and entry.data[CONF_STATION_ID] == station_id
+                    for entry in self._async_current_entries(include_ignore=False)
+                ):
+                    return self.async_abort(reason="already_configured")
+                # The config entry keeps its existing ID scheme. Reserve the
+                # verified station across accounts until this flow is finished.
+                if self._async_in_progress(match_context={CONF_STATION_ID: station_id}):
+                    return self.async_abort(reason="already_in_progress")
+                self.context[CONF_STATION_ID] = station_id
                 return self.async_create_entry(
                     title=f"Hoymiles Home {station_id}",
                     data={**self._credentials, CONF_STATION_ID: station_id},

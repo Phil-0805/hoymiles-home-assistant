@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 import gzip
 import json
 from pathlib import Path
+import struct
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,10 +15,10 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient, HoymilesConnectionError
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
+from custom_components.hoymiles_home.errors import HoymilesAuthError, HoymilesRateLimitError, HoymilesTelemetryError
 from custom_components.hoymiles_home.module_data import decode_module_snapshot
 from custom_components.hoymiles_home.module_polling import ModulePoller
 from custom_components.hoymiles_home.sensor import HoymilesInverterDetailSensor, async_setup_entry
-from custom_components.hoymiles_home.const import DOMAIN
 from custom_components.hoymiles_home.protobuf import ProtobufDecodeError
 from zoneinfo import ZoneInfo
 
@@ -49,6 +50,37 @@ def test_corrupt_gzip_and_decompression_limit():
             decode_module_snapshot(gzip.compress(b"x" * 10000), 123, "2026-10-29")
 
 
+def small_field(tag, value):
+    return bytes((tag, len(value))) + value
+
+
+def snapshot_payload(*inverters):
+    return b"\x08\x7b" + small_field(0x12, b"2026-10-29") + b"".join(
+        small_field(0x1a, record) for record in inverters
+    )
+
+
+@pytest.mark.parametrize("record,match", [
+    (b"\x08\x00" + small_field(0x12, b""), "Invalid module map entry"),
+    (b"\x08\x63" + small_field(0x12, small_field(0x32, b"invalid")), "Invalid module float data"),
+])
+def test_snapshot_rejects_invalid_inverter_entries(record, match):
+    with pytest.raises(ProtobufDecodeError, match=match):
+        decode_module_snapshot(snapshot_payload(record), 123, "2026-10-29")
+
+
+def test_snapshot_accepts_unpacked_float_and_omits_unusable_sample_times():
+    unpacked = b"\x35" + struct.pack("<f", 24)
+    payload = snapshot_payload(
+        b"\x08\x63" + small_field(0x12, small_field(0x12, b"10:00") + unpacked),
+        b"\x08\x64" + small_field(0x12, unpacked),
+        b"\x08\x65" + small_field(0x12, small_field(0x12, b"25:00") + unpacked),
+    )
+    result = decode_module_snapshot(payload, 123, "2026-10-29")
+    assert set(result["inverters"]) == {99}
+    assert result["inverters"][99]["temperature"] == 24
+
+
 async def test_optional_endpoint_is_read_only_and_scoped():
     api = HoymilesHomeClient(MagicMock(), "test@example.com", "secret")
     api.async_ensure_login = AsyncMock()
@@ -59,6 +91,80 @@ async def test_optional_endpoint_is_read_only_and_scoped():
         "https://neapi.hoymiles.com/pvmc/api/0/module_data/dmdd_c",
         {"sid": 123, "date": "2026-10-29"},
     )
+
+
+@pytest.mark.parametrize("method,args", [
+    ("async_module_values", (123, 99, 1, "2026-10-29")),
+    ("async_module_snapshot", (123, "2026-10-29")),
+    ("async_micro_details", (123, [99], "2026-10-29")),
+])
+async def test_chart_decode_failure_exposes_a_fixed_reason(method, args):
+    api = HoymilesHomeClient(MagicMock(), "example@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._async_binary_data = AsyncMock(return_value=b"\x00")
+    with pytest.raises(HoymilesTelemetryError) as error:
+        await getattr(api, method)(*args)
+    assert error.value.reason == "invalid_protobuf"
+    api._async_binary_data.assert_awaited_once()
+
+
+@pytest.mark.parametrize("devices", [[True], [99, 99], [], [0]])
+async def test_invalid_micro_chart_targets_never_call_api(devices):
+    api = HoymilesHomeClient(MagicMock(), "example@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    with pytest.raises(HoymilesConnectionError, match="Invalid microinverter chart target"):
+        await api.async_micro_details(123, devices, "2026-10-29")
+    api.async_ensure_login.assert_not_awaited()
+    api._session.post.assert_not_called()
+
+
+@pytest.mark.parametrize("error,expected", [
+    (HoymilesAuthError("synthetic"), "authentication"),
+    (HoymilesRateLimitError("synthetic", 120), "rate_limited"),
+    (TimeoutError(), "timeout"),
+])
+async def test_module_batch_publishes_values_read_before_an_interruption(hass, freezer, error, expected):
+    freezer.move_to("2026-10-29 10:01:00+00:00")
+    api = AsyncMock()
+    api.async_module_values.side_effect = [
+        {"MODULE_POWER": 42, "_sample_times": {"MODULE_POWER": "10:00"}}, error,
+    ]
+    on_update = MagicMock()
+    poller = ModulePoller(hass, api, 123, ZoneInfo("UTC"), False, on_update)
+    try:
+        inverters = [{"id": 99, "model_no": "HMS-800-2WB"}]
+        await poller.start(inverters)
+        assert poller.is_fresh(99, 1)
+        assert poller.modules[99][1]["MODULE_POWER"] == 42
+        assert poller.diagnostics(99, [1, 2])["pv_inputs"][1]["read_status"] == expected
+        on_update.assert_called_once()
+        if expected == "rate_limited":
+            assert poller.start(inverters) is None
+            assert api.async_module_values.await_count == 2
+    finally:
+        await poller.async_shutdown()
+
+
+@pytest.mark.parametrize("error,status", [
+    (HoymilesAuthError("synthetic"), "authentication"),
+    (HoymilesConnectionError("synthetic"), "connection"),
+    (TimeoutError(), "timeout"),
+])
+async def test_optional_chart_failure_does_not_replace_already_read_details(hass, freezer, error, status):
+    freezer.move_to("2026-10-29 10:01:00+00:00")
+    api = AsyncMock()
+    api.async_module_snapshot.return_value = {"inverters": {99: {"temperature": 21, "time": "10:00"}}}
+    api.async_micro_details.side_effect = error
+    api.async_module_values.return_value = {}
+    poller = ModulePoller(hass, api, 123, ZoneInfo("UTC"), True, MagicMock())
+    try:
+        await poller.start([{"id": 99, "model_no": "HMS-800-2WB"}])
+        assert poller.detail_is_fresh(99)
+        assert poller.details[99]["temperature"] == 21
+        assert "frequency" not in poller.details[99]
+        assert poller.diagnostics(99, [1])["detail_reads"]["micro_chart"] == status
+    finally:
+        await poller.async_shutdown()
 
 
 async def test_slow_module_read_does_not_delay_live_refresh(hass):
@@ -120,9 +226,8 @@ async def test_details_are_routed_only_to_known_inverter_and_expire(hass, freeze
     coordinator.data = {"live": {"con": 1}}
     await coordinator.module_polling.start(coordinator.inverters)
     assert 100 not in coordinator.module_polling.details
-    hass.data.setdefault(DOMAIN, {})["test"] = coordinator
     entities = []
-    await async_setup_entry(hass, SimpleNamespace(entry_id="test", data={"station_id": 123}), entities.extend)
+    await async_setup_entry(hass, SimpleNamespace(entry_id="test", data={"station_id": 123}, runtime_data=coordinator), entities.extend)
     extras = [entity for entity in entities if type(entity) is HoymilesInverterDetailSensor]
     assert not any(entity.unique_id.endswith("_inverter_last_temperature") for entity in entities)
     assert len(extras) == 3

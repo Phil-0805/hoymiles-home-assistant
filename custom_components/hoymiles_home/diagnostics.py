@@ -1,9 +1,8 @@
 """Allowlisted telemetry diagnostics without account or device identifiers."""
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .coordinator import HoymilesConfigEntry
 from .inverter import MODEL_DISCOVERY_REASONS, inverter_model, inverter_ports, standalone_hms_assessment
 from .battery import work_mode_upper_soc, writable_modes
 from .enduser import FLOW_STATES, POWER_SIGNS
@@ -114,10 +113,10 @@ def _battery_diagnostics(settings: dict) -> dict:
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: HoymilesConfigEntry
 ) -> dict:
     """Expose selected numeric values; never export raw payloads or config data."""
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     statuses = {"identified", "unresolved", "none", "home_tree", "web_tree",
                 "micro_detail", "unavailable", "no_model"}
     inverters = []

@@ -2,15 +2,13 @@
 
 from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID, DOMAIN
 from .errors import HoymilesError
 
 
-class DeviceSettingsEntity(CoordinatorEntity):
-    _attr_has_entity_name = True
+class DeviceSettingsEntity(HoymilesEntity):
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator, entry, key, feature="lighting"):
@@ -18,11 +16,7 @@ class DeviceSettingsEntity(CoordinatorEntity):
         self.feature = feature
         self._attr_translation_key = key
         self._attr_unique_id = f"{entry.entry_id}_device_setting_{key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"station_{entry.data[CONF_STATION_ID]}")},
-            manufacturer="Hoymiles", name=f"S-Miles Home {entry.data[CONF_STATION_ID]}",
-            model="S-Miles Home station",
-        )
+        self._attr_device_info = station_device_info(entry.data[CONF_STATION_ID])
 
     @property
     def manager(self):

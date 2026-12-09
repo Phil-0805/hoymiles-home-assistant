@@ -3,16 +3,19 @@
 from homeassistant.components.button import ButtonEntity
 from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .coordinator import HoymilesConfigEntry
+from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID, DOMAIN
 from .device_settings_entity import DeviceSettingsEntity
 from .errors import HoymilesError
 
+# Refreshes coalesce and command managers serialize device writes.
+PARALLEL_UPDATES = 0
 
-async def async_setup_entry(hass, entry, async_add_entities) -> None:
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+
+async def async_setup_entry(hass, entry: HoymilesConfigEntry, async_add_entities) -> None:
+    coordinator = entry.runtime_data
     async_add_entities([
         HoymilesRefreshBatterySettingsButton(coordinator, entry)
     ])
@@ -30,10 +33,9 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
         ])
 
 
-class HoymilesBatterySleepButton(CoordinatorEntity, ButtonEntity):
+class HoymilesBatterySleepButton(HoymilesEntity, ButtonEntity):
     """Command completion is not a continuously observed physical sleep state."""
 
-    _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator, entry, *, sleep):
@@ -43,10 +45,7 @@ class HoymilesBatterySleepButton(CoordinatorEntity, ButtonEntity):
         self._attr_translation_key = key
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_icon = "mdi:power-sleep" if sleep else "mdi:power-on"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"station_{entry.data[CONF_STATION_ID]}")},
-            manufacturer="Hoymiles", name=f"S-Miles Home {entry.data[CONF_STATION_ID]}",
-        )
+        self._attr_device_info = station_device_info(entry.data[CONF_STATION_ID])
 
     @property
     def available(self):
@@ -62,10 +61,9 @@ class HoymilesBatterySleepButton(CoordinatorEntity, ButtonEntity):
             ) from err
 
 
-class HoymilesRefreshBatterySettingsButton(CoordinatorEntity, ButtonEntity):
+class HoymilesRefreshBatterySettingsButton(HoymilesEntity, ButtonEntity):
     """Read battery settings again without waiting for the scheduled interval."""
 
-    _attr_has_entity_name = True
     _attr_translation_key = "refresh_battery_settings"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:refresh"
@@ -74,17 +72,22 @@ class HoymilesRefreshBatterySettingsButton(CoordinatorEntity, ButtonEntity):
         super().__init__(coordinator)
         station_id = entry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{entry.entry_id}_refresh_battery_settings"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"station_{station_id}")},
-            manufacturer="Hoymiles", name=f"S-Miles Home {station_id}",
-        )
+        self._attr_device_info = station_device_info(station_id)
 
     async def async_press(self) -> None:
-        if not await self.coordinator.async_refresh_battery_settings():
+        try:
+            refreshed = await self.coordinator.async_refresh_battery_settings()
+        except HoymilesError as err:
             raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="settings_refresh_wait",
-            )
+                translation_domain=DOMAIN, translation_key="battery_settings_refresh_failed",
+            ) from err
+        if not refreshed:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_refresh_wait")
+
+    @property
+    def available(self) -> bool:
+        return (super().available and self.coordinator.home_features
+                and self.coordinator.battery_reads_applicable)
 
 
 class HoymilesRefreshDeviceSettingsButton(DeviceSettingsEntity, ButtonEntity):
@@ -100,7 +103,13 @@ class HoymilesRefreshDeviceSettingsButton(DeviceSettingsEntity, ButtonEntity):
                 and self.manager.enabled and not self.manager.stopped)
 
     async def async_press(self):
-        if not await self.manager.async_refresh():
+        try:
+            refreshed = await self.manager.async_refresh()
+        except HoymilesError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="device_settings_refresh_failed",
+            ) from err
+        if not refreshed:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_refresh_wait")
 
 

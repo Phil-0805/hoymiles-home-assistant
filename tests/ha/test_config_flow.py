@@ -1,6 +1,7 @@
 """Exercise setup using Home Assistant's flow manager and real selectors."""
 
-from unittest.mock import AsyncMock
+import asyncio
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_USER
@@ -8,17 +9,18 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hoymiles_home.api import HoymilesAuthError, HoymilesConnectionError
+from custom_components.hoymiles_home.config_flow import HoymilesHomeConfigFlow
 from custom_components.hoymiles_home.const import DOMAIN
 
 CREDENTIALS = {"username": "User@example.com", "password": "test-password"}
 
 
-async def login(hass):
+async def login(hass, credentials=CREDENTIALS):
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}
     )
     assert result["step_id"] == "user"
-    return await hass.config_entries.flow.async_configure(result["flow_id"], CREDENTIALS)
+    return await hass.config_entries.flow.async_configure(result["flow_id"], credentials)
 
 
 async def test_selects_station_and_preserves_existing_entry_schema(hass, client):
@@ -91,17 +93,106 @@ async def test_rejects_empty_device_tree_then_allows_retry(hass, client):
     await hass.async_block_till_done()
 
 
-async def test_existing_manual_entry_is_not_duplicated(hass, client):
+@pytest.mark.parametrize("username", ["user@example.com", "other@example.invalid"])
+async def test_existing_manual_entry_is_not_duplicated(hass, client, username):
     MockConfigEntry(
         domain=DOMAIN, unique_id="user@example.com_123",
         data={**CREDENTIALS, "station_id": 123},
     ).add_to_hass(hass)
-    result = await login(hass)
+    result = await login(hass, {**CREDENTIALS, "username": username})
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"station_id": "123"}
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_concurrent_flows_reserve_same_station_across_accounts(hass, client):
+    first = await login(hass)
+    second = await login(hass, {**CREDENTIALS, "username": "other@example.invalid"})
+    manager = hass.config_entries.flow
+    finish = manager.async_finish_flow
+    finishing, release = asyncio.Event(), asyncio.Event()
+
+    async def hold_first_creation(flow, result):
+        if result["flow_id"] == first["flow_id"] and result["type"] is FlowResultType.CREATE_ENTRY:
+            finishing.set()
+            await release.wait()
+        return await finish(flow, result)
+
+    with patch.object(manager, "async_finish_flow", side_effect=hold_first_creation):
+        pending = asyncio.create_task(manager.async_configure(first["flow_id"], {"station_id": "123"}))
+        try:
+            await asyncio.wait_for(finishing.wait(), timeout=1)
+            result = await manager.async_configure(second["flow_id"], {"station_id": "123"})
+            assert result["type"] is FlowResultType.ABORT
+            assert result["reason"] == "already_in_progress"
+        finally:
+            release.set()
+            created = await pending
+    assert created["result"].unique_id == "user@example.com_123"
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("error,reason", [
+    (HoymilesAuthError("synthetic auth failure"), "invalid_auth"),
+    (HoymilesConnectionError("synthetic network failure"), "cannot_connect"),
+    (RuntimeError("synthetic unexpected failure"), "unknown"),
+])
+async def test_login_errors_allow_successful_retry(hass, client, error, reason):
+    client.async_login.side_effect = [error, None]
+    first = await login(hass)
+    assert first["errors"] == {"base": reason}
+    selection = await hass.config_entries.flow.async_configure(first["flow_id"], CREDENTIALS)
+    created = await hass.config_entries.flow.async_configure(selection["flow_id"], {"station_id": "123"})
+    assert created["result"].unique_id == "user@example.com_123"
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("error,reason", [
+    (HoymilesConnectionError("synthetic network failure"), "cannot_connect"),
+    (RuntimeError("synthetic unexpected failure"), "unknown"),
+])
+async def test_station_validation_errors_allow_successful_retry(hass, client, error, reason):
+    client.async_device_tree.side_effect = [error, [{"id": 999, "type": 3}]]
+    selection = await login(hass)
+    failed = await hass.config_entries.flow.async_configure(selection["flow_id"], {"station_id": "123"})
+    assert failed["errors"] == {"base": reason}
+    created = await hass.config_entries.flow.async_configure(failed["flow_id"], {"station_id": "123"})
+    assert created["result"].unique_id == "user@example.com_123"
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("step", ["select_station", "manual_station"])
+async def test_station_steps_without_client_return_to_login(step):
+    flow = HoymilesHomeConfigFlow()
+    assert (await getattr(flow, f"async_step_{step}")())["step_id"] == "user"
+
+
+async def test_manual_form_can_be_redisplayed_and_rejects_non_id_types(client):
+    flow = HoymilesHomeConfigFlow()
+    flow._client = client
+    form = await flow.async_step_manual_station()
+    assert form["step_id"] == "manual_station"
+    for raw_id in (True, 123.5, None):
+        invalid = await flow.async_step_manual_station({"station_id": raw_id})
+        assert invalid["errors"] == {"station_id": "invalid_station_id"}
+    client.async_device_tree.assert_not_awaited()
+
+
+@pytest.mark.parametrize("value", [True, 123.5, "1_23", "９９"])
+async def test_manual_flow_does_not_coerce_non_ids_to_a_station(hass, client, value):
+    client.async_list_stations.return_value = []
+    form = await login(hass)
+    invalid = await hass.config_entries.flow.async_configure(form["flow_id"], {"station_id": value})
+    assert invalid["errors"] == {"station_id": "invalid_station_id"}
+    client.async_device_tree.assert_not_awaited()
+    created = await hass.config_entries.flow.async_configure(form["flow_id"], {"station_id": "9007199254740993"})
+    assert created["result"].unique_id == "user@example.com_9007199254740993"
+    client.async_device_tree.assert_awaited_once_with(9007199254740993)
+    await hass.async_block_till_done()
 
 
 async def test_authentication_failure_does_not_attempt_discovery(hass, client):

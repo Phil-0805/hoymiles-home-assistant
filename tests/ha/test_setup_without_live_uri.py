@@ -88,7 +88,7 @@ async def test_real_entry_setup_forwards_platforms_after_partial_first_refresh(h
           patch.object(hass.config_entries, "async_forward_entry_setups", new=AsyncMock()) as forward):
         assert await real_setup_entry(hass, entry)
         forward.assert_awaited_once()
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.last_update_success
     assert coordinator.data["live_available"] is False
     await coordinator.async_shutdown()
