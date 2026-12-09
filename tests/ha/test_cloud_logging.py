@@ -17,6 +17,11 @@ WEB = "https://neapi.hoymiles.com/pvm/api/0/station/get_sd_uri"
 LIVE = "https://neapi.hoymiles.com/live?signature=" + SECRET
 
 
+@pytest.fixture(autouse=True)
+def capture_cloud_diagnostics(caplog):
+    caplog.set_level(logging.DEBUG, logger="custom_components.hoymiles_home.cloud_logging")
+
+
 def client(*responses):
     api = HoymilesHomeClient(MagicMock(), SECRET, SECRET)
     api._token = SECRET
@@ -31,7 +36,6 @@ def ok(data):
 
 @pytest.mark.parametrize("data", [None, {}, {"uri": None}, {"uri": ""}])
 async def test_missing_mobile_uri_recovers_with_verified_web_route(data, caplog):
-    caplog.set_level(logging.INFO)
     api = client(ok(data), ok({"uri": LIVE}), ok({"con": 1, "power": {"pv": 42}}))
     assert (await api.async_live(123))["power"]["pv"] == 42
     assert api._json.call_args_list[0].args == (MOBILE, {"sid": 123})
@@ -69,8 +73,7 @@ async def test_mobile_transport_auth_or_rate_failure_never_probes_web(failure):
     assert api._json.await_count == 1
 
 
-async def test_both_routes_missing_remain_bounded_and_warnings_deduplicated(caplog):
-    caplog.set_level(logging.INFO)
+async def test_both_routes_missing_remain_bounded_and_diagnostics_deduplicated(caplog):
     api = client(*[ok(None)] * 4)
     with pytest.raises(HoymilesConnectionError, match="mobile and web"):
         await api.async_live(123)
@@ -201,7 +204,7 @@ def test_invalid_live_summary_reports_only_relevant_types(payload, expected, cap
     assert SECRET not in caplog.text
 
 
-async def test_recovery_after_retry_is_visible_once_without_info_logging(caplog):
+async def test_recovery_after_retry_is_visible_once_at_debug_level(caplog):
     api = client(ok({"power": {SECRET: SECRET}}), ok({"uri": LIVE}), ok({"con": 1}), ok({"con": 1}))
     api._live_uri = LIVE
     assert await api.async_live(123) == {"con": 1}
@@ -210,6 +213,8 @@ async def test_recovery_after_retry_is_visible_once_without_info_logging(caplog)
     assert caplog.text.count("Cloud request recovered: stage=live_data") == 1
     assert "recovery_scope=same_refresh" in caplog.text
     assert "recovery_scope=later_refresh" not in caplog.text
+    assert all(record.levelno == logging.DEBUG for record in caplog.records
+               if record.name.endswith(".cloud_logging"))
     assert "uri=missing" not in caplog.text
     assert SECRET not in caplog.text
 

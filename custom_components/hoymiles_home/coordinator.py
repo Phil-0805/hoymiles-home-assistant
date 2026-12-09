@@ -108,6 +108,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._battery_capability_context = None
         self._battery_capability_checked = None
         self._live_unavailable_reason = None
+        self._live_measurements_unavailable = False
         self._output_live_context = None
         self._live_uri_retry_at = datetime.min.replace(tzinfo=UTC)
         self._battery_settings_updated = datetime.min.replace(tzinfo=UTC)
@@ -123,6 +124,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._charge_wh = 0.0
         self._discharge_wh = 0.0
         self._consumption_wh = 0.0
+        self._enduser_battery_sampled_today = False
         self._last_battery_power: float | None = None
         self._last_battery_relay_status: int | None = None
         self._last_battery_sample: datetime | None = None
@@ -181,6 +183,12 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             value = number(stored.get(key))
             if value is not None:
                 setattr(self, attribute, max(float(value), 0.0))
+        if self.station_only and stored.get("enduser_battery_sampled") is True:
+            charge = number(stored.get("charge_wh"))
+            discharge = number(stored.get("discharge_wh"))
+            self._enduser_battery_sampled_today = (
+                charge is not None and charge >= 0 and discharge is not None and discharge >= 0
+            )
 
     async def async_shutdown(self) -> None:
         """Cancel our background read before the entry is removed or reloaded."""
@@ -328,6 +336,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "charge_wh": self._charge_wh,
             "discharge_wh": self._discharge_wh,
             "consumption_wh": self._consumption_wh,
+            "enduser_battery_sampled": self._enduser_battery_sampled_today,
         }
 
     async def async_save_energy(self) -> None:
@@ -378,6 +387,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._charge_wh = 0.0
             self._discharge_wh = 0.0
             self._consumption_wh = 0.0
+            self._enduser_battery_sampled_today = False
             self._last_battery_power = None
             self._last_battery_relay_status = None
             self._last_battery_sample = None
@@ -388,6 +398,8 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         power = power if isinstance(power, dict) and live_connected(live) else {}
         value = number(power.get("bat"))
         if value is not None:
+            if self.station_only:
+                self._enduser_battery_sampled_today = True
             current_power = float(value)
             relay_value = number(live.get("brs"))
             current_relay_status = (
@@ -445,6 +457,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "charge_wh": round(self._charge_wh, 3),
             "discharge_wh": round(self._discharge_wh, 3),
             "consumption_wh": round(self._consumption_wh, 3),
+            "enduser_battery_sampled": self._enduser_battery_sampled_today,
         }
 
     def _check_battery_controls(self) -> None:
@@ -729,6 +742,16 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._modules_updated = now
                 if self.home_features:
                     self.module_polling.start(self.inverters)
+
+            # Home Assistant logs failed coordinator refreshes. Report the
+            # live-only outage here when validated station data still refreshes.
+            live_unavailable = not live_available or not live_connected(live)
+            if live_unavailable != self._live_measurements_unavailable:
+                self._live_measurements_unavailable = live_unavailable
+                if live_unavailable:
+                    _LOGGER.info("Hoymiles live measurements became unavailable")
+                else:
+                    _LOGGER.info("Hoymiles live measurements recovered")
 
             return {
                 PV_POWER_SOURCE: self.pv_power_source,

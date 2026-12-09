@@ -171,7 +171,7 @@ class HoymilesHomeClient:
         return headers
 
     def _cloud_report(self, stage, reason, response=None, *, http_status=None, redirect_policy=None):
-        # One warning per changed failure shape, without storing private input.
+        # Report each changed failure shape without storing private input.
         summary = (live_response_summary(response.get("data"))
                    if stage == "live_data" and reason == "invalid_live_data" and isinstance(response, dict)
                    else work_mode_response_summary(response)
@@ -192,8 +192,9 @@ class HoymilesHomeClient:
         key = (stage, reason)
         if self._cloud_log_states.get(key) != summary:
             self._cloud_log_states[key] = summary
-            if stage in {"live_uri_mobile", "live_uri_web"} and reason == "missing_uri":
-                CLOUD_LOGGER.info("Cloud live address unavailable: stage=%s reason=%s %s", stage, reason, summary)
+            if (stage in {"live_data", "live_uri_mobile", "live_uri_web"}
+                    and reason not in {"redirect_rejected", "untrusted_uri"}):
+                CLOUD_LOGGER.debug("Cloud request failed: stage=%s reason=%s %s", stage, reason, summary)
             else:
                 CLOUD_LOGGER.warning("Cloud request failed: stage=%s reason=%s %s", stage, reason, summary)
 
@@ -748,9 +749,9 @@ class HoymilesHomeClient:
             pending = [self._cloud_log_states.pop((route, "missing_uri"), None)
                        for route in ("live_uri_mobile", "live_uri_web")]
             if any(item is not None for item in pending):
-                CLOUD_LOGGER.info("Cloud live address recovered: stage=%s", stage)
+                CLOUD_LOGGER.debug("Cloud live address recovered: stage=%s", stage)
             if stage == "live_uri_web" and self.supports_home_features:
-                CLOUD_LOGGER.info("Live server address recovered using manufacturer web route")
+                CLOUD_LOGGER.debug("Live server address recovered using manufacturer web route")
             return uri
         raise CloudDiagnosticError("missing_uri", "Live API returned no URI (mobile and web routes)"
                                    if self.supports_home_features else "Live API returned no URI")
@@ -805,14 +806,12 @@ class HoymilesHomeClient:
                         self._cloud_report("live_data", "invalid_live_data")
                         raise
                 if delay_hint_retried:
-                    CLOUD_LOGGER.info(
+                    CLOUD_LOGGER.debug(
                         "Cloud live retry recovered: stage=live_data first_sample=delay_without_telemetry"
                     )
-                # A valid sample ends the failure episode, even on a later poll.
-                # Log recovery at the same visible level, then re-arm deduplication
-                # so a separate future outage is not hidden forever.
+                # Reset request diagnostic deduplication after a valid response.
                 if self._cloud_log_states.pop(("live_data", "invalid_live_data"), None) is not None:
-                    CLOUD_LOGGER.warning(
+                    CLOUD_LOGGER.debug(
                         "Cloud request recovered: stage=live_data previous_reason=invalid_live_data recovery_scope=%s",
                         "later_refresh" if previous_invalid_refresh else "same_refresh",
                     )
@@ -831,7 +830,7 @@ class HoymilesHomeClient:
                 sampleless_replies += 1
             if _attempt == 0 and has_delay_hint:
                 # Do not call a successful bounded recovery a failed refresh.
-                # A second invalid reply still warns and fails normally below.
+                # A second invalid reply still fails normally below.
                 delay_hint_retried = True
             else:
                 self._cloud_report("live_data", "invalid_live_data", {"data": payload})

@@ -17,6 +17,11 @@ BASE = "https://neapi.hoymiles.com"
 SAMPLE = {"flow": [], "con": 1, "power": {"pv": 42}}
 
 
+@pytest.fixture(autouse=True)
+def capture_cloud_diagnostics(caplog):
+    caplog.set_level(logging.DEBUG, logger="custom_components.hoymiles_home.cloud_logging")
+
+
 def ok(data):
     return {"status": "0", "data": data}
 
@@ -38,7 +43,6 @@ def client(*responses, profile="home"):
 @pytest.mark.parametrize("delay", [0, 5000, 60000, 3 * 86400000, 2**63 - 1])
 @pytest.mark.parametrize("profile", ["home", "installer"])
 async def test_wait_reply_recovers_via_uri_and_keeps_real_ha_refresh_available(hass, caplog, delay, profile):
-    caplog.set_level(logging.INFO)
     api = client(ok({"dly": delay}), ok({"uri": NEW}), ok(SAMPLE), profile=profile)
     coordinator = HoymilesHomeCoordinator(hass, api, 123)
     coordinator.async_set_updated_data({"live": {"con": 1, "power": {"pv": 12}}})
@@ -46,6 +50,8 @@ async def test_wait_reply_recovers_via_uri_and_keeps_real_ha_refresh_available(h
     assert coordinator.last_update_success
     assert coordinator.data["live"] == SAMPLE
     assert "Cloud live retry recovered" in caplog.text
+    assert not any(record.levelno >= logging.INFO for record in caplog.records
+                   if record.name.startswith("custom_components.hoymiles_home"))
     assert "Cloud request failed: stage=live_data" not in caplog.text
     assert "Cloud request recovered: stage=live_data" not in caplog.text
     body = {"sid": 123, "m": 0} if profile == "home" else {"m": 0, "t": 1}
@@ -90,7 +96,7 @@ async def test_missing_telemetry_after_both_attempts_still_becomes_unavailable(h
     {}, {"dly": -1}, {"dly": True}, {"dly": "5000"}, {"dly": 2**63},
     {"dly": 5000, "power": None}, {"dly": 5000, "con": None},
 ])
-async def test_other_invalid_samples_keep_existing_warning_path(payload, caplog):
+async def test_other_invalid_samples_remain_visible_in_debug_logs(payload, caplog):
     api = client(ok(payload), ok({"uri": NEW}), ok(SAMPLE))
     assert await api.async_live(123) == SAMPLE
     assert "reason=invalid_live_data" in caplog.text
