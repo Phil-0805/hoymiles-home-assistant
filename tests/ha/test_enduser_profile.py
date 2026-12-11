@@ -14,6 +14,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.entity_component import EntityComponent
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.hoymiles_home import async_setup_entry as real_setup_entry
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.cloud_runtime import AccountRuntime
 from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
@@ -27,8 +28,9 @@ from custom_components.hoymiles_home.telemetry import battery_activity
 from test_installer_profile import ok, response, BASE, PRE, LOGIN, SECRET, LIVE
 
 
-def client(*responses, runtime=None):
-    api = HoymilesHomeClient(MagicMock(), SECRET, "password", runtime, profile="enduser")
+def client(*responses, runtime=None, reverse_battery_flow_for=None):
+    api = HoymilesHomeClient(MagicMock(), SECRET, "password", runtime, profile="enduser",
+                            reverse_battery_flow_for=reverse_battery_flow_for)
     api.runtime.request = MagicMock()
     api.runtime.request.return_value.__aenter__ = AsyncMock()
     api.runtime.request.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -36,8 +38,8 @@ def client(*responses, runtime=None):
     return api
 
 
-def ready(*responses):
-    api = client(*responses)
+def ready(*responses, reverse_battery_flow_for=None):
+    api = client(*responses, reverse_battery_flow_for=reverse_battery_flow_for)
     api._token = SECRET
     api._token_expires = datetime.now(UTC) + timedelta(hours=1)
     return api
@@ -201,6 +203,21 @@ async def test_station_change_never_reuses_previous_signed_live_uri():
     assert api._session.post.call_args.args[0] == other_uri
 
 
+async def test_battery_direction_override_is_local_to_selected_station():
+    api = ready(ok({"id": 123, "classify": 5}), ok({"uri": LIVE}), ok(es()),
+                ok({"id": 456, "classify": 5}), ok({"uri": LIVE}), ok(es()),
+                reverse_battery_flow_for=123)
+    corrected = await api.async_live(123)
+    other = await api.async_live(456)
+    assert corrected["power"] == {**other["power"], "bat": -43.5}
+    assert battery_activity(corrected) == "discharging"
+    assert battery_activity(other) == "charging"
+    assert corrected["_enduser_battery_direction"] == {
+        "flow": "in", "reported_power_sign": "positive", "flow_reversed": True,
+    }
+    assert api._session.post.call_count == 6
+
+
 @pytest.mark.parametrize("path", ["/pvmc/api/0/station_ctl/write_c", "/pvm-ctl/api/0/dev/setting/read",
     "/pvm-ctl/api/0/dev/setting/write", "/pvmc/api/0/station/select_device_c", "/unknown"])
 async def test_home_and_unverified_commands_never_reach_transport(path):
@@ -259,8 +276,12 @@ def test_enduser_battery_direction_diagnostics_preserve_power_behavior(
     live = parse_live(payload, 5)
     assert live["power"].get("bat") == expected_power
     assert live["_enduser_battery_direction"] == {
-        "flow": expected_flow, "reported_power_sign": expected_sign,
+        "flow": expected_flow, "reported_power_sign": expected_sign, "flow_reversed": False,
     }
+    reversed_live = parse_live(payload, 5, reverse_battery_flow=True)
+    expected_reversed_power = None if expected_power is None else -expected_power
+    assert reversed_live["power"].get("bat") == expected_reversed_power
+    assert reversed_live["_enduser_battery_direction"]["flow"] == expected_flow
     assert SECRET not in json.dumps(live)
 
 
@@ -320,10 +341,46 @@ async def test_enduser_options_exclude_home_controls_and_unrelated_pv2_selection
     entry = MockConfigEntry(domain=DOMAIN, data={"client_profile": "enduser"})
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert {key.schema for key in result["data_schema"].schema} == {"station_timezone", "history_interval"}
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"station_timezone": "UTC"})
+    assert {key.schema for key in result["data_schema"].schema} == {
+        "station_timezone", "history_interval", "reverse_enduser_battery_flow",
+    }
+    assert result["data_schema"]({"station_timezone": "UTC"})["reverse_enduser_battery_flow"] is False
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {
+        "station_timezone": "UTC", "reverse_enduser_battery_flow": True,
+    })
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {"station_timezone": "UTC", "history_interval": "off"}
+    assert entry.options == {
+        "station_timezone": "UTC", "history_interval": "off", "reverse_enduser_battery_flow": True,
+    }
+
+
+async def test_saving_battery_direction_option_reloads_station_with_override(hass):
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        "username": "test@example.invalid", "password": SECRET,
+        "station_id": 123, "client_profile": "enduser",
+    })
+    entry.add_to_hass(hass)
+    api = ready()
+    api.async_validate_station = AsyncMock()
+    api.async_live = AsyncMock(return_value=parse_live(es(), 5))
+    api.async_station_realtime = AsyncMock(return_value={})
+    with (
+        patch("custom_components.hoymiles_home.async_setup_entry", new=real_setup_entry),
+        patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api) as constructor,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        assert "reverse_battery_flow_for" not in constructor.call_args.kwargs
+        for enabled, expected_station in ((True, 123), (False, None)):
+            form = await hass.config_entries.options.async_init(entry.entry_id)
+            result = await hass.config_entries.options.async_configure(form["flow_id"], {
+                "station_timezone": "UTC", "reverse_enduser_battery_flow": enabled,
+            })
+            assert result["type"] is FlowResultType.CREATE_ENTRY
+            await hass.async_block_till_done()
+            assert constructor.call_args.kwargs.get("reverse_battery_flow_for") == expected_station
+        assert constructor.call_count == 3
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    api._session.post.assert_not_called()
 
 
 async def test_unsupported_classification_has_specific_setup_error(hass, client):
@@ -396,7 +453,7 @@ async def test_coordinator_publishes_es_sensors_and_never_starts_home_readers(ha
         diagnostic = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=coordinator))
         assert diagnostic["client_profile"] == "enduser" and diagnostic["live_schema"] == "es"
         assert diagnostic["battery"]["enduser_direction"] == {
-            "flow": "in", "reported_power_sign": "positive",
+            "flow": "in", "reported_power_sign": "positive", "flow_reversed": False,
         }
         assert diagnostic["battery_sleep"] == {"status": "unsupported_profile"}
         assert SECRET not in json.dumps(diagnostic)
@@ -421,8 +478,8 @@ async def enduser_energy_station(hass, freezer):
         if description.key in {"battery_charge_energy_today", "battery_discharge_energy_today", "battery_power"}
     }
 
-    async def publish(payload):
-        api.async_live.return_value = parse_live(payload, 5)
+    async def publish(payload, *, reverse_battery_flow=False):
+        api.async_live.return_value = parse_live(payload, 5, reverse_battery_flow=reverse_battery_flow)
         coordinator.async_set_updated_data(await coordinator._async_update_data())
 
     try:
@@ -430,6 +487,26 @@ async def enduser_energy_station(hass, freezer):
     finally:
         await coordinator.async_shutdown()
     api._session.post.assert_not_called()
+
+
+async def test_reversed_battery_direction_drives_both_energy_counters(enduser_energy_station, freezer):
+    _, publish, entities = enduser_energy_station
+    charge = entities["battery_charge_energy_today"]
+    discharge = entities["battery_discharge_energy_today"]
+    battery_power = entities["battery_power"]
+
+    for flow, expected_power, expected_totals in (
+        ([{"o": 2, "i": 10}], 600, (5, 0)),
+        ([{"o": 4, "i": 2}], -600, (5, 5)),
+    ):
+        await publish(es(es={"bp": 600}, flow=[]), reverse_battery_flow=True)
+        assert not battery_power.available
+        payload = es(es={"bp": 600}, flow=flow)
+        await publish(payload, reverse_battery_flow=True)
+        freezer.tick(30)
+        await publish(payload, reverse_battery_flow=True)
+        assert battery_power.native_value == expected_power
+        assert (charge.native_value, discharge.native_value) == expected_totals
 
 
 async def test_connected_enduser_keeps_recorded_battery_totals_during_direction_gap(enduser_energy_station, freezer):

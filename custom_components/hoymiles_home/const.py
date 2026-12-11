@@ -13,6 +13,7 @@ CONF_BATTERY_TEMPERATURES = "battery_temperatures"
 CONF_INVERTER_DETAILS = "inverter_details"
 CONF_STATION_TIMEZONE = "station_timezone"
 CONF_CLIENT_PROFILE = "client_profile"
+CONF_REVERSE_ENDUSER_BATTERY_FLOW = "reverse_enduser_battery_flow"
 CLIENT_PROFILES = ("home", "installer", "enduser")
 CONF_HISTORY_INTERVAL = "history_interval"
 HISTORY_FLUSH_SIGNAL = "hoymiles_home_history_flush_{}"

@@ -154,10 +154,12 @@
         "title": "Anlagenoptionen",
         "description": "Wähle die Zeitzone deiner Anlage für die Tagesgrenzen der Energiewerte. Optionale Historien-Sensoren behalten nur Stichproben. Zur Datenbankentlastung die zugehörigen Originalsensoren gezielt im Recorder ausschließen und für Verlaufsgrafiken die Historien-Sensoren verwenden. Die Originale bleiben schnell; beide aufzuzeichnen spart keine Einträge. Bestehende Statistik wird nicht übertragen.",
         "data_description": {
+          "reverse_enduser_battery_flow": "Aktiviere diese Option, wenn das Hoymiles-Portal und Home Assistant sowohl beim Laden als auch beim Entladen entgegengesetzte Richtungen anzeigen. Sie gilt für neue Messwerte dieser Anlage.",
           "history_interval": "Lege fest, wie oft die optionalen Historiensensoren einen Messwert veröffentlichen.",
           "station_timezone": "Verwende für die Tagesenergiewerte die Zeitzone der Anlage."
         },
         "data": {
+          "reverse_enduser_battery_flow": "Lade- und Entladerichtung der Batterie umkehren",
           "history_interval": "Historien-Abtastung",
           "station_timezone": "Zeitzone der Anlage"
         }

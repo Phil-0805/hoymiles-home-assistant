@@ -120,3 +120,27 @@ counters. A saved same-day observation marker supports restart during a gap.
 An older saved total is retained internally and becomes visible on the next
 valid battery sample. The integration stops accumulating through the gap and
 waits for two consecutive valid samples before adding energy again.
+
+## Confirmed discharge and station-specific correction
+
+The [discharge comparison](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7595524337)
+shows 999 W leaving the battery in the Hoymiles portal, with 674 W supplying the
+house and 325 W exported to the grid. The b10 Enduser ES export reports a
+positive raw battery power sign again, but this time the edge is classified as
+`in`. The adapter publishes +999 W and `charging`. Together with the charging
+comparison, this confirms a reversed battery direction for the two observed
+operating conditions on this station. The raw power sign was positive in both.
+
+The Enduser option **Reverse battery charge/discharge direction** reverses the
+interpreted battery edge for that config entry's ES station. It defaults to off.
+Turn it on when the portal comparison shows a reversal in both directions. The
+normal power sensors, activity and daily counters then use the corrected
+direction for new samples. The option leaves grid interpretation and previous
+energy readings intact. The daily totals start a fresh count at the next local
+day boundary. Diagnostics keep the original edge classification and include
+`flow_reversed` to show when the correction was applied.
+
+The reporter confirms that the daily totals stay visible with b10. Whether
+the house-only discharge period loses the battery edge still needs an export
+from that period. Missing or ambiguous battery direction still leaves nonzero
+instantaneous power unavailable and pauses accumulation.

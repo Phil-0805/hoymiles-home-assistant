@@ -22,11 +22,12 @@ installations can update without starting over.
 
 [What changed in v0.6.1](docs/release-0.6.1.md) · [Upgrade notes](#updating-to-061)
 
-**Beta v0.6.2b10** keeps Enduser battery totals visible during gaps in battery
-direction data and reports when live measurements become unavailable and
-recover. The beta series also includes six-input HMT monitoring, optional
-history sampling, and the opt-in AC battery wake and sleep buttons.
-Stable stays **v0.6.1**. [Beta notes and test steps](docs/release-0.6.2b10.md).
+**Beta v0.6.2b11** adds a per-plant Enduser option for setups that report the
+battery direction reversed during both charging and discharging. Daily battery
+totals stay visible during gaps in direction data. The beta series also includes
+six-input HMT monitoring, optional history sampling, and the opt-in AC battery
+wake and sleep buttons.
+Stable stays **v0.6.1**. [Beta notes and test steps](docs/release-0.6.2b11.md).
 
 [Installation](#installation) · [Features](#features) · [Controls](#controls) ·
 [Beta testing](#testing-beta-versions) · [Troubleshooting](#troubleshooting)

@@ -108,7 +108,8 @@ class HoymilesHomeClient:
     """Client for the consumer S-Miles Home API."""
 
     def __init__(self, session: ClientSession, email: str, password: str,
-                 runtime: AccountRuntime | None = None, *, profile: str = "home") -> None:
+                 runtime: AccountRuntime | None = None, *, profile: str = "home",
+                 reverse_battery_flow_for: int | None = None) -> None:
         if profile not in CLIENT_PROFILES:
             raise ValueError("Unsupported Hoymiles client profile")
         self._session = session
@@ -120,6 +121,7 @@ class HoymilesHomeClient:
         self._auth_state = {"home": self.runtime, "installer": self.runtime.installer_session,
                             "enduser": self.runtime.enduser_session}[profile]
         self._station_classifications: dict[int, int] = {}
+        self._reverse_battery_flow_for = reverse_battery_flow_for
         self._station_metadata_lock = asyncio.Lock()
         self._live_uri: str | None = None
         self._cloud_log_states = {}
@@ -801,7 +803,10 @@ class HoymilesHomeClient:
             ):
                 if self.profile == "enduser":
                     try:
-                        payload = parse_enduser_live(payload, classification)
+                        payload = parse_enduser_live(
+                            payload, classification,
+                            reverse_battery_flow=station_id == self._reverse_battery_flow_for,
+                        )
                     except CloudDiagnosticError:
                         self._cloud_report("live_data", "invalid_live_data")
                         raise

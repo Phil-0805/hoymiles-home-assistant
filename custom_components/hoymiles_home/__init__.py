@@ -16,6 +16,7 @@ from .const import (
     CONF_CLIENT_PROFILE,
     CONF_DEVICE_CONTROLS,
     CONF_INVERTER_DETAILS,
+    CONF_REVERSE_ENDUSER_BATTERY_FLOW,
     CONF_SLEEP_CONTROLS,
     CONF_STATION_ID,
     CONF_STATION_TIMEZONE,
@@ -41,11 +42,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
     account_key, runtime = pool.acquire(entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
     coordinator = None
     try:
+        profile = entry.data.get(CONF_CLIENT_PROFILE, "home")
+        client_options = {"profile": profile} if profile != "home" else {}
+        if profile == "enduser" and entry.options.get(CONF_REVERSE_ENDUSER_BATTERY_FLOW) is True:
+            client_options["reverse_battery_flow_for"] = entry.data[CONF_STATION_ID]
         client = HoymilesHomeClient(
             async_get_clientsession(hass, verify_ssl=True),
             entry.data[CONF_USERNAME],
             entry.data[CONF_PASSWORD], runtime=runtime,
-            **({"profile": entry.data[CONF_CLIENT_PROFILE]} if entry.data.get(CONF_CLIENT_PROFILE, "home") != "home" else {}),
+            **client_options,
         )
         station_timezone = await dt_util.async_get_time_zone(
             entry.options.get(CONF_STATION_TIMEZONE) or hass.config.time_zone

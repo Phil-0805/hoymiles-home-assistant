@@ -33,6 +33,7 @@ from .const import (
     CONF_DEVICE_CONTROLS,
     CONF_HISTORY_INTERVAL,
     CONF_INVERTER_DETAILS,
+    CONF_REVERSE_ENDUSER_BATTERY_FLOW,
     CONF_SLEEP_CONTROLS,
     CONF_STATION_ID,
     CONF_STATION_TIMEZONE,
@@ -375,12 +376,14 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 
     async def async_step_enduser(self, user_input=None) -> ConfigFlowResult:
-        """Only expose the setting supported by the Enduser monitoring profile."""
+        """Expose the options supported by the Enduser monitoring profile."""
         if user_input is not None:
             return self.async_create_entry(title="", data={**self.config_entry.options, **user_input})
         timezones = await self.hass.async_add_executor_job(_time_zone_options)
         return self.async_show_form(step_id="enduser", data_schema=vol.Schema({
             **_history_selector(self.config_entry.options),
+            vol.Optional(CONF_REVERSE_ENDUSER_BATTERY_FLOW, default=self.config_entry.options.get(
+                CONF_REVERSE_ENDUSER_BATTERY_FLOW) is True): BooleanSelector(),
             vol.Required(CONF_STATION_TIMEZONE, default=self.config_entry.options.get(
                 CONF_STATION_TIMEZONE, self.hass.config.time_zone)): SelectSelector(
                     SelectSelectorConfig(options=timezones, mode=SelectSelectorMode.DROPDOWN)),

@@ -154,10 +154,12 @@
         "title": "Plant options",
         "description": "Choose your plant’s timezone for daily energy boundaries. Optional history sensors publish sampled values. To reduce database rows, exclude their original sensors in Recorder and use history sensors for historical charts. Originals remain responsive; recording both does not save rows. Existing statistics are not transferred.",
         "data_description": {
+          "reverse_enduser_battery_flow": "Enable if the Hoymiles portal and Home Assistant show opposite battery directions during both charging and discharging. This applies to new readings for this plant.",
           "history_interval": "Choose how often the optional history sensors publish a sample.",
           "station_timezone": "Use the plant’s timezone for daily energy totals."
         },
         "data": {
+          "reverse_enduser_battery_flow": "Reverse battery charge/discharge direction",
           "history_interval": "History sampling",
           "station_timezone": "Station timezone"
         }

@@ -23,12 +23,12 @@ aktualisiert werden.
 
 [Neu in v0.6.1](docs/release-0.6.1.md) · [Upgrade-Hinweise](#update-auf-061)
 
-**Beta v0.6.2b10** zeigt die Enduser-Batterietageswerte auch bei Lücken in den
-Richtungsdaten an und meldet Ausfall und Rückkehr der Live-Messwerte. Die
-Betareihe enthält außerdem HMT-Messwerte für sechs Eingänge, optionale
-Historien-Abtastung und separat freizugebende Aufweck- und Schlaftasten für
-AC-Batterien.
-Stable bleibt **v0.6.1**. [Beta-Hinweise und Testschritte](docs/release-0.6.2b10.md).
+**Beta v0.6.2b11** ergänzt eine Enduser-Option pro Anlage, wenn Laden und
+Entladen jeweils mit umgekehrter Richtung angezeigt werden. Die Tageswerte
+bleiben auch bei Lücken in den Richtungsdaten sichtbar. Die Betareihe enthält
+außerdem HMT-Messwerte für sechs Eingänge, optionale Historien-Abtastung und
+separat freizugebende Tasten für Aufwecken und Ruhezustand von AC-Batterien.
+Stable bleibt **v0.6.1**. [Beta-Hinweise und Testschritte](docs/release-0.6.2b11.md).
 
 [Installation](#installation) · [Funktionen](#funktionen) · [Steuerung](#steuerung) ·
 [Betatest](#beta-versionen-testen) · [Probleme](#probleme-untersuchen)
