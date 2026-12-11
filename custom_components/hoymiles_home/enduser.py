@@ -85,7 +85,7 @@ def _directed(value, direction):
     return abs(value) * direction
 
 
-def parse_live(payload, classification):
+def parse_live(payload, classification, *, reverse_battery_flow=False):
     """Normalize only the evidenced fields for the selected station schema."""
     if type(classification) is not int or classification not in SUPPORTED_CLASSIFICATIONS:
         raise CloudDiagnosticError("unsupported_profile_operation", "Unsupported Enduser station classification")
@@ -119,10 +119,14 @@ def parse_live(payload, classification):
         battery_flow = _flow_state(flows, 2)
         raw_battery = block.get("bp")
         battery_power = number(raw_battery)
-        battery = _directed(battery_power, FLOW_DIRECTIONS.get(battery_flow))
+        battery_direction = FLOW_DIRECTIONS.get(battery_flow)
+        if reverse_battery_flow and battery_direction is not None:
+            battery_direction = -battery_direction
+        battery = _directed(battery_power, battery_direction)
         result["_enduser_battery_direction"] = {
             "flow": battery_flow,
             "reported_power_sign": _power_sign(raw_battery, battery_power),
+            "flow_reversed": reverse_battery_flow,
         }
         if battery is not None:
             # Canonical battery power: charge positive, discharge negative.

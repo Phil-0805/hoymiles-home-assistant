@@ -201,6 +201,7 @@ async def async_get_config_entry_diagnostics(
             "enduser_direction": {
                 "flow": flow if type(flow) is str and flow in FLOW_STATES else None,
                 "reported_power_sign": power_sign if type(power_sign) is str and power_sign in POWER_SIGNS else None,
+                "flow_reversed": direction.get("flow_reversed") is True,
             } if profile == "enduser" else None,
             "direction_mapping_verified_on": ("Enduser Android flow mapping; device comparison pending"
                                               if profile == "enduser" else "HMS-2000-4WB, HiBattery 4020-X"),
