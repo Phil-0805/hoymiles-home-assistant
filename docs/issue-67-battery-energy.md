@@ -144,3 +144,32 @@ The reporter confirms that the daily totals stay visible with b10. Whether
 the house-only discharge period loses the battery edge still needs an export
 from that period. Missing or ambiguous battery direction still leaves nonzero
 instantaneous power unavailable and pauses accumulation.
+
+## House-only discharge in b11
+
+The [house-only comparison](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7627966248)
+shows 735 W from the battery to the house with PV and grid at 0 W in the
+portal. The b11 export shows available Enduser ES live data, 0 W PV, 34% SOC,
+`flow=no_edge`, positive reported battery power, and the reverse option active.
+It does not include raw grid, load or battery magnitudes, or whether the flow
+list was empty. The raw sign was positive during both confirmed directions.
+
+The local adapter derives discharge when the same connected sample has an empty
+flow list, explicitly zero PV and grid, a positive house load exactly matching
+the battery power magnitude, and zero charger power if the charger field is
+present. Missing or contradictory PV, grid, load or battery values and any
+reported edges leave this fallback inactive. The derived direction is already
+canonical, so it is independent of the reverse option. Normal live sensors and
+daily energy integration consume the resulting power. Diagnostics identify the
+fallback with `inferred_from_house_load`. Confirmation on the reported station
+requires a new sample after updating.
+
+The public [Hoymiles web entry](https://global.hoymiles.com/website/) on
+2026-12-13 loaded `index-DS2ocv-T.js` (SHA-256
+`bf9eee833cb50a9c9e33ac567ab1008a10accf77ce531e22aea9d64dda2a43c2`). Its
+plant-detail route loaded `index-DQTFoNFj.js` (SHA-256
+`acc0c5b3750a36d3fb6d9032d971d8061bb0b600404c312a5fba026d5a5b7d57`).
+`StorageFlow` displays `es.pp/gp/lp/bp/sp` as PV, grid, house load, battery and
+charger respectively, and uses `flow` for its direction graphics, with a
+separate EMS flow source. The portal screenshot and diagnostics do not establish
+why the portal had a direction while the integration lacked one.

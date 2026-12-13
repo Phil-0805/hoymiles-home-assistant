@@ -111,8 +111,8 @@ def parse_live(payload, classification, *, reverse_battery_flow=False):
     flows = payload.get("flow")
     grid_direction = FLOW_DIRECTIONS.get(_flow_state(flows, 1))
     # Canonical grid power: import positive, export negative.
-    grid = _directed(number(block.get("gp" if es else "grid")),
-                     -grid_direction if grid_direction is not None else None)
+    raw_grid = number(block.get("gp" if es else "grid"))
+    grid = _directed(raw_grid, -grid_direction if grid_direction is not None else None)
     if grid is not None:
         result["power"]["grid"] = grid
     if es:
@@ -122,11 +122,22 @@ def parse_live(payload, classification, *, reverse_battery_flow=False):
         battery_direction = FLOW_DIRECTIONS.get(battery_flow)
         if reverse_battery_flow and battery_direction is not None:
             battery_direction = -battery_direction
+        # With no other active flow, only the battery can supply this load.
+        # Require explicit zero sources and an exact match within this sample.
+        inferred_from_house_load = (
+            flows == [] and pv == 0 and raw_grid == 0
+            and ("sp" not in block or number(block["sp"]) == 0)
+            and load is not None and load > 0
+            and battery_power is not None and abs(battery_power) == load
+        )
+        if inferred_from_house_load:
+            battery_direction = FLOW_DIRECTIONS["out"]
         battery = _directed(battery_power, battery_direction)
         result["_enduser_battery_direction"] = {
             "flow": battery_flow,
             "reported_power_sign": _power_sign(raw_battery, battery_power),
             "flow_reversed": reverse_battery_flow,
+            "inferred_from_house_load": inferred_from_house_load,
         }
         if battery is not None:
             # Canonical battery power: charge positive, discharge negative.
