@@ -152,6 +152,7 @@ async def async_get_config_entry_diagnostics(
     direction = direction if isinstance(direction, dict) else {}
     flow = direction.get("flow")
     power_sign = direction.get("reported_power_sign")
+    inferred_from_house_load = direction.get("inferred_from_house_load") is True
     return {
         "client_profile": profile if profile in {"home", "installer", "enduser"} else "unknown",
         "device_tree_required": profile != "enduser",
@@ -197,11 +198,14 @@ async def async_get_config_entry_diagnostics(
             "raw_status_codes": status_codes(live),
             "activity_from_brs": battery_activity(live) if profile != "enduser" else None,
             "activity": battery_activity(live),
-            "activity_source": "enduser_flow" if profile == "enduser" else "brs",
+            "activity_source": (
+                "enduser_house_load" if inferred_from_house_load else "enduser_flow"
+            ) if profile == "enduser" else "brs",
             "enduser_direction": {
                 "flow": flow if type(flow) is str and flow in FLOW_STATES else None,
                 "reported_power_sign": power_sign if type(power_sign) is str and power_sign in POWER_SIGNS else None,
                 "flow_reversed": direction.get("flow_reversed") is True,
+                "inferred_from_house_load": inferred_from_house_load,
             } if profile == "enduser" else None,
             "direction_mapping_verified_on": ("Enduser Android flow mapping; device comparison pending"
                                               if profile == "enduser" else "HMS-2000-4WB, HiBattery 4020-X"),

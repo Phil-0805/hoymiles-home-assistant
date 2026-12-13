@@ -214,6 +214,7 @@ async def test_battery_direction_override_is_local_to_selected_station():
     assert battery_activity(other) == "charging"
     assert corrected["_enduser_battery_direction"] == {
         "flow": "in", "reported_power_sign": "positive", "flow_reversed": True,
+        "inferred_from_house_load": False,
     }
     assert api._session.post.call_count == 6
 
@@ -277,12 +278,41 @@ def test_enduser_battery_direction_diagnostics_preserve_power_behavior(
     assert live["power"].get("bat") == expected_power
     assert live["_enduser_battery_direction"] == {
         "flow": expected_flow, "reported_power_sign": expected_sign, "flow_reversed": False,
+        "inferred_from_house_load": False,
     }
     reversed_live = parse_live(payload, 5, reverse_battery_flow=True)
     expected_reversed_power = None if expected_power is None else -expected_power
     assert reversed_live["power"].get("bat") == expected_reversed_power
     assert reversed_live["_enduser_battery_direction"]["flow"] == expected_flow
     assert SECRET not in json.dumps(live)
+
+
+@pytest.mark.parametrize("power_changes,flow,expected", [
+    ({}, [], -735),
+    ({"bp": "-735"}, [], -735),
+    ({"pp": None}, [], None),
+    ({"pp": 1}, [], None),
+    ({"gp": None}, [], None),
+    ({"gp": 1}, [], None),
+    ({"lp": None}, [], None),
+    ({"lp": 734}, [], None),
+    ({"lp": -735}, [], None),
+    ({"sp": 1}, [], None),
+    ({"sp": "invalid"}, [], None),
+    ({}, None, None),
+    ({}, [{"o": 4, "i": 10}], None),
+    ({}, [{"o": 4, "i": 2}, {"o": 2, "i": 10}], None),
+    ({}, [{"o": 1, "i": 2}], -735),
+])
+def test_enduser_house_load_direction_requires_matching_measurements(power_changes, flow, expected):
+    power = {"pp": "0", "gp": "0", "lp": "735", "bp": "735", **power_changes}
+    live = parse_live(es(es=power, flow=flow), 5, reverse_battery_flow=True)
+    assert live["power"].get("bat") == expected
+    assert live["_enduser_battery_direction"]["inferred_from_house_load"] is (
+        expected is not None and flow == []
+    )
+    if expected is not None and flow == []:
+        assert parse_live(es(es=power, flow=flow), 5)["power"]["bat"] == expected
 
 
 @pytest.mark.parametrize("bad", [None, True, "nan", "inf", {}, []])
@@ -454,6 +484,7 @@ async def test_coordinator_publishes_es_sensors_and_never_starts_home_readers(ha
         assert diagnostic["client_profile"] == "enduser" and diagnostic["live_schema"] == "es"
         assert diagnostic["battery"]["enduser_direction"] == {
             "flow": "in", "reported_power_sign": "positive", "flow_reversed": False,
+            "inferred_from_house_load": False,
         }
         assert diagnostic["battery_sleep"] == {"status": "unsupported_profile"}
         assert SECRET not in json.dumps(diagnostic)
@@ -507,6 +538,20 @@ async def test_reversed_battery_direction_drives_both_energy_counters(enduser_en
         await publish(payload, reverse_battery_flow=True)
         assert battery_power.native_value == expected_power
         assert (charge.native_value, discharge.native_value) == expected_totals
+
+
+async def test_house_load_discharge_counts_towards_daily_energy(enduser_energy_station, freezer, hass):
+    coordinator, publish, entities = enduser_energy_station
+    payload = es(es={"pp": 0, "gp": 0, "lp": 735, "bp": 735, "sp": 0}, flow=[])
+    await publish(payload, reverse_battery_flow=True)
+    freezer.tick(30)
+    await publish(payload, reverse_battery_flow=True)
+    assert entities["battery_power"].native_value == -735
+    assert entities["battery_charge_energy_today"].native_value == 0
+    assert entities["battery_discharge_energy_today"].native_value == pytest.approx(6.125)
+    diagnostic = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=coordinator))
+    assert diagnostic["battery"]["activity_source"] == "enduser_house_load"
+    assert diagnostic["battery"]["enduser_direction"]["inferred_from_house_load"] is True
 
 
 async def test_connected_enduser_keeps_recorded_battery_totals_during_direction_gap(enduser_energy_station, freezer):
