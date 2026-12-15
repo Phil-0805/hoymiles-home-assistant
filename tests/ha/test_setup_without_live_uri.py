@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.config_entries import current_entry, ConfigEntryState
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -93,6 +94,42 @@ async def test_real_entry_setup_forwards_platforms_after_partial_first_refresh(h
     assert coordinator.last_update_success
     assert coordinator.data["live_available"] is False
     await coordinator.async_shutdown()
+
+
+async def test_heating_binary_sensor_appears_with_live_status_and_tracks_availability(hass, setup_entry):
+    api = client()
+    api.async_live = AsyncMock(return_value=SAMPLE)
+    api.async_battery_temperatures = AsyncMock(return_value=[])
+    entry = setup_entry
+    entry._async_set_state(hass, ConfigEntryState.NOT_LOADED, None)
+    with (
+        patch("custom_components.hoymiles_home.async_setup_entry", new=real_setup_entry),
+        patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data
+    registry = er.async_get(hass)
+    unique_id = f"{entry.entry_id}_battery_heating"
+    try:
+        assert registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id) is None
+        coordinator.async_set_updated_data({**coordinator.data, "live": {**SAMPLE, "bhs": 1}})
+        await hass.async_block_till_done()
+        entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
+        assert entity_id is not None
+        assert hass.states.get(entity_id).state == "on"
+        for live, available, expected in (
+            ({**SAMPLE, "bhs": "0"}, True, "off"),
+            ({**SAMPLE, "bhs": True}, True, "unavailable"),
+            ({**SAMPLE, "bhs": 2}, True, "unavailable"),
+            ({**SAMPLE, "con": 0, "bhs": 1}, True, "unavailable"),
+            ({**SAMPLE, "bhs": 1}, False, "unavailable"),
+            (SAMPLE, True, "unavailable"),
+            ({**SAMPLE, "bhs": "1"}, True, "on"),
+        ):
+            coordinator.async_set_updated_data({**coordinator.data, "live": live, "live_available": available})
+            assert hass.states.get(entity_id).state == expected
+    finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.parametrize("stations", [[], None, {}, [{"sid": 456}], [{"sid": True}], [{"sid": "123"}]])

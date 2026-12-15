@@ -28,9 +28,9 @@ from custom_components.hoymiles_home.telemetry import battery_activity
 from test_installer_profile import ok, response, BASE, PRE, LOGIN, SECRET, LIVE
 
 
-def client(*responses, runtime=None, reverse_battery_flow_for=None):
+def client(*responses, runtime=None, **direction_options):
     api = HoymilesHomeClient(MagicMock(), SECRET, "password", runtime, profile="enduser",
-                            reverse_battery_flow_for=reverse_battery_flow_for)
+                            **direction_options)
     api.runtime.request = MagicMock()
     api.runtime.request.return_value.__aenter__ = AsyncMock()
     api.runtime.request.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -38,8 +38,8 @@ def client(*responses, runtime=None, reverse_battery_flow_for=None):
     return api
 
 
-def ready(*responses, reverse_battery_flow_for=None):
-    api = client(*responses, reverse_battery_flow_for=reverse_battery_flow_for)
+def ready(*responses, **direction_options):
+    api = client(*responses, **direction_options)
     api._token = SECRET
     api._token_expires = datetime.now(UTC) + timedelta(hours=1)
     return api
@@ -203,13 +203,15 @@ async def test_station_change_never_reuses_previous_signed_live_uri():
     assert api._session.post.call_args.args[0] == other_uri
 
 
-async def test_battery_direction_override_is_local_to_selected_station():
+@pytest.mark.parametrize("reverse_grid", [False, True])
+async def test_flow_direction_override_is_local_to_selected_station(reverse_grid):
     api = ready(ok({"id": 123, "classify": 5}), ok({"uri": LIVE}), ok(es()),
                 ok({"id": 456, "classify": 5}), ok({"uri": LIVE}), ok(es()),
-                reverse_battery_flow_for=123)
+                reverse_battery_flow_for=123, reverse_grid_flow_for=123 if reverse_grid else None)
     corrected = await api.async_live(123)
     other = await api.async_live(456)
-    assert corrected["power"] == {**other["power"], "bat": -43.5}
+    assert corrected["power"] == {**other["power"], "bat": -43.5, "grid": -20 if reverse_grid else 20}
+    assert other["power"]["grid"] == 20
     assert battery_activity(corrected) == "discharging"
     assert battery_activity(other) == "charging"
     assert corrected["_enduser_battery_direction"] == {
@@ -217,6 +219,26 @@ async def test_battery_direction_override_is_local_to_selected_station():
         "inferred_from_house_load": False,
     }
     assert api._session.post.call_count == 6
+
+
+@pytest.mark.parametrize("flow,expected", [
+    ([{"o": 10, "i": 1}, {"o": 2, "i": 1}], (12550, 11310)),
+    ([{"o": 1, "i": 10}, {"o": 1, "i": 2}], (-12550, -11310)),
+    ([{"o": 10, "i": 1}, {"o": 1, "i": 10}], (None, None)),
+    ([], (None, None)),
+])
+def test_reverse_grid_and_battery_corrects_both_directions(flow, expected):
+    payload = es(es={"pp": 0, "gp": 12550, "lp": 1245, "bp": 11310, "sp": 0}, flow=flow)
+    live = parse_live(payload, 5, reverse_battery_flow=True, reverse_grid_flow=True)
+    assert (live["power"].get("grid"), live["power"].get("bat")) == expected
+
+
+def test_combined_correction_does_not_change_house_only_inference_or_classification_one():
+    house_only = es(es={"pp": 0, "gp": 0, "lp": 735, "bp": 735}, flow=[])
+    live = parse_live(house_only, 5, reverse_battery_flow=True, reverse_grid_flow=True)
+    assert (live["power"]["grid"], live["power"]["bat"]) == (0, -735)
+    pv_only = {"con": 1, "power": {"grid": 100}, "flow": [{"o": 1, "i": 10}]}
+    assert parse_live(pv_only, 1, reverse_grid_flow=True) == parse_live(pv_only, 1)
 
 
 @pytest.mark.parametrize("path", ["/pvmc/api/0/station_ctl/write_c", "/pvm-ctl/api/0/dev/setting/read",
@@ -367,28 +389,33 @@ async def test_flow_can_select_enduser_and_preserves_station_identity(hass, clie
     client.async_device_tree.assert_not_awaited()
 
 
-async def test_enduser_options_exclude_home_controls_and_unrelated_pv2_selection(hass):
-    entry = MockConfigEntry(domain=DOMAIN, data={"client_profile": "enduser"})
+@pytest.mark.parametrize("legacy,default", [
+    ({}, "standard"),
+    ({"reverse_enduser_battery_flow": True}, "reverse_battery"),
+])
+async def test_enduser_options_exclude_home_controls_and_unrelated_pv2_selection(hass, legacy, default):
+    entry = MockConfigEntry(domain=DOMAIN, data={"client_profile": "enduser"}, options=legacy)
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert {key.schema for key in result["data_schema"].schema} == {
-        "station_timezone", "history_interval", "reverse_enduser_battery_flow",
+        "station_timezone", "history_interval", "enduser_flow_direction",
     }
-    assert result["data_schema"]({"station_timezone": "UTC"})["reverse_enduser_battery_flow"] is False
+    assert result["data_schema"]({"station_timezone": "UTC"})["enduser_flow_direction"] == default
     result = await hass.config_entries.options.async_configure(result["flow_id"], {
-        "station_timezone": "UTC", "reverse_enduser_battery_flow": True,
+        "station_timezone": "UTC", "enduser_flow_direction": "reverse_grid_and_battery",
     })
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == {
-        "station_timezone": "UTC", "history_interval": "off", "reverse_enduser_battery_flow": True,
+        **legacy, "station_timezone": "UTC", "history_interval": "off",
+        "enduser_flow_direction": "reverse_grid_and_battery",
     }
 
 
-async def test_saving_battery_direction_option_reloads_station_with_override(hass):
+async def test_saving_flow_direction_reloads_station_and_replaces_legacy_override(hass):
     entry = MockConfigEntry(domain=DOMAIN, data={
         "username": "test@example.invalid", "password": SECRET,
         "station_id": 123, "client_profile": "enduser",
-    })
+    }, options={"reverse_enduser_battery_flow": True})
     entry.add_to_hass(hass)
     api = ready()
     api.async_validate_station = AsyncMock()
@@ -399,15 +426,20 @@ async def test_saving_battery_direction_option_reloads_station_with_override(has
         patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api) as constructor,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        assert "reverse_battery_flow_for" not in constructor.call_args.kwargs
-        for enabled, expected_station in ((True, 123), (False, None)):
+        assert constructor.call_args.kwargs["reverse_battery_flow_for"] == 123
+        assert "reverse_grid_flow_for" not in constructor.call_args.kwargs
+        for direction, battery_station, grid_station in (
+            ("reverse_grid_and_battery", 123, 123),
+            ("standard", None, None),
+        ):
             form = await hass.config_entries.options.async_init(entry.entry_id)
             result = await hass.config_entries.options.async_configure(form["flow_id"], {
-                "station_timezone": "UTC", "reverse_enduser_battery_flow": enabled,
+                "station_timezone": "UTC", "enduser_flow_direction": direction,
             })
             assert result["type"] is FlowResultType.CREATE_ENTRY
             await hass.async_block_till_done()
-            assert constructor.call_args.kwargs.get("reverse_battery_flow_for") == expected_station
+            assert constructor.call_args.kwargs.get("reverse_battery_flow_for") == battery_station
+            assert constructor.call_args.kwargs.get("reverse_grid_flow_for") == grid_station
         assert constructor.call_count == 3
         assert await hass.config_entries.async_unload(entry.entry_id)
     api._session.post.assert_not_called()
@@ -506,11 +538,13 @@ async def enduser_energy_station(hass, freezer):
     entities = {
         description.key: HoymilesStationSensor(coordinator, entry, description)
         for description in STATION_SENSORS
-        if description.key in {"battery_charge_energy_today", "battery_discharge_energy_today", "battery_power"}
+        if description.key in {
+            "battery_charge_energy_today", "battery_discharge_energy_today", "battery_power", "grid_power",
+        }
     }
 
-    async def publish(payload, *, reverse_battery_flow=False):
-        api.async_live.return_value = parse_live(payload, 5, reverse_battery_flow=reverse_battery_flow)
+    async def publish(payload, **direction_options):
+        api.async_live.return_value = parse_live(payload, 5, **direction_options)
         coordinator.async_set_updated_data(await coordinator._async_update_data())
 
     try:
@@ -538,6 +572,19 @@ async def test_reversed_battery_direction_drives_both_energy_counters(enduser_en
         await publish(payload, reverse_battery_flow=True)
         assert battery_power.native_value == expected_power
         assert (charge.native_value, discharge.native_value) == expected_totals
+
+
+async def test_issue_76_grid_charge_reaches_grid_and_daily_charge_sensors(enduser_energy_station, freezer):
+    _, publish, entities = enduser_energy_station
+    payload = es(es={"pp": 0, "gp": 12550, "lp": 1245, "bp": 11310, "sp": 0},
+                 flow=[{"o": 10, "i": 1}, {"o": 2, "i": 1}])
+    await publish(payload, reverse_battery_flow=True, reverse_grid_flow=True)
+    freezer.tick(10)
+    await publish(payload, reverse_battery_flow=True, reverse_grid_flow=True)
+    assert entities["grid_power"].native_value == 12550
+    assert entities["battery_power"].native_value == 11310
+    assert entities["battery_charge_energy_today"].native_value == 31.417
+    assert entities["battery_discharge_energy_today"].native_value == 0
 
 
 async def test_house_load_discharge_counts_towards_daily_energy(enduser_energy_station, freezer, hass):

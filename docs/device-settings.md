@@ -58,6 +58,41 @@ Heating uses the manufacturer's `data.sid` station envelope. Light/display reads
 use top-level `sid`, `dev_sn` and `dtu_sn`; writes put `sid` inside the complete
 settings data. Existing station action-83 battery mode/SOC transport is unchanged.
 
+## Live battery heating activity in v0.6.2b13
+
+The S-Miles Home Android station overview shows its heating icon and status
+message when the live response has top-level `bhs = 1` and `con = 1`.
+`MainHomeSystemChildBmsV8Fragment.W0` resolves the selected station's live
+URI using `/pvmc/api/0/station/get_sd_uri_c`. Its `V0` method posts
+`{sid, m: 0}` to that URI, and `s0` reads the fields from the response data
+and updates the heating icon and description. Home Assistant already uses
+this live request for the Home profile.
+
+The station binary sensor interprets an explicit 1 as active and 0 as
+inactive, including short decimal strings. The sensor is created when a
+valid connected reading first arrives. Missing or unsupported values and
+offline samples make an existing sensor unavailable. It reports station-level
+activity, uses the regular live refresh, and is independent of action 1518
+and the heating permission switch. The Home profile is the verified app path
+for this packet. A simultaneous Home Assistant and app comparison on the
+HB4020X is pending. [Discussion #74](https://github.com/Phil-0805/hoymiles-home-assistant/discussions/74#discussioncomment-20415616)
+
+Static inspection on 2026-12-15 used the manufacturer's public web entry and
+its loaded `index-CBug6MYj.js` (SHA-256
+`d96e4253c806956399a4055baf0858d09acfe1806ccc5fbac88a8732d2458438`) and
+`index-CqGXhLb8.js` plant overview (SHA-256
+`5988dc9a4cb04cdcdb7169b9365f4445bbe6b8c460f03ecf478302ef8caf3693`).
+The heating status mapping comes from Android. [Hoymiles web client](https://global.hoymiles.com/website/)
+
+The archived Android app from the APKPure mirror was `com.hm.balcony`
+V3.0.1 (2026120400), confirmed from the XAPK and base APK manifests. The
+mirror's signing identity was not independently verified. The app was inspected
+without installation or execution. The XAPK SHA-256 was
+`c143bbbe1b801bc7f5faee3793b0ed957b58c9ff5203c8ee3c20dd0bc66c3c5f`
+and the base APK SHA-256 was
+`6724ffd097494bbef8e38b9dfaa7578e1dfac48bfbcd5a94e56e69dae76c0a2d`.
+[APKPure mirror](https://apkpure.net/s-miles-balcony/com.hm.balcony/download)
+
 ## Beta device check
 
 After installing v0.5.2b2 and restarting Home Assistant, enable the new
