@@ -16,7 +16,6 @@ from .const import (
     CONF_CLIENT_PROFILE,
     CONF_DEVICE_CONTROLS,
     CONF_INVERTER_DETAILS,
-    CONF_REVERSE_ENDUSER_BATTERY_FLOW,
     CONF_SLEEP_CONTROLS,
     CONF_STATION_ID,
     CONF_STATION_TIMEZONE,
@@ -32,6 +31,7 @@ from .device_migration import (
     async_remove_obsolete_max_power_sensor,
 )
 from .entity import station_device_info
+from .enduser import flow_direction_option
 from .telemetry import PV_POWER_SOURCE
 
 
@@ -44,8 +44,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
     try:
         profile = entry.data.get(CONF_CLIENT_PROFILE, "home")
         client_options = {"profile": profile} if profile != "home" else {}
-        if profile == "enduser" and entry.options.get(CONF_REVERSE_ENDUSER_BATTERY_FLOW) is True:
-            client_options["reverse_battery_flow_for"] = entry.data[CONF_STATION_ID]
+        if profile == "enduser":
+            direction = flow_direction_option(entry.options)
+            if direction in ("reverse_battery", "reverse_grid_and_battery"):
+                client_options["reverse_battery_flow_for"] = entry.data[CONF_STATION_ID]
+            if direction == "reverse_grid_and_battery":
+                client_options["reverse_grid_flow_for"] = entry.data[CONF_STATION_ID]
         client = HoymilesHomeClient(
             async_get_clientsession(hass, verify_ssl=True),
             entry.data[CONF_USERNAME],

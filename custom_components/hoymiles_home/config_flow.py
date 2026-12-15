@@ -31,15 +31,17 @@ from .const import (
     CONF_BATTERY_TEMPERATURES,
     CONF_CLIENT_PROFILE,
     CONF_DEVICE_CONTROLS,
+    CONF_ENDUSER_FLOW_DIRECTION,
     CONF_HISTORY_INTERVAL,
     CONF_INVERTER_DETAILS,
-    CONF_REVERSE_ENDUSER_BATTERY_FLOW,
     CONF_SLEEP_CONTROLS,
     CONF_STATION_ID,
     CONF_STATION_TIMEZONE,
     DOMAIN,
+    ENDUSER_FLOW_DIRECTIONS,
     HISTORY_INTERVALS,
 )
+from .enduser import flow_direction_option
 from .telemetry import PV_POWER_SOURCE, PV_POWER_SOURCES
 
 
@@ -382,8 +384,14 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
         timezones = await self.hass.async_add_executor_job(_time_zone_options)
         return self.async_show_form(step_id="enduser", data_schema=vol.Schema({
             **_history_selector(self.config_entry.options),
-            vol.Optional(CONF_REVERSE_ENDUSER_BATTERY_FLOW, default=self.config_entry.options.get(
-                CONF_REVERSE_ENDUSER_BATTERY_FLOW) is True): BooleanSelector(),
+            vol.Optional(
+                CONF_ENDUSER_FLOW_DIRECTION,
+                default=flow_direction_option(self.config_entry.options),
+            ): SelectSelector(SelectSelectorConfig(
+                options=list(ENDUSER_FLOW_DIRECTIONS),
+                translation_key=CONF_ENDUSER_FLOW_DIRECTION,
+                mode=SelectSelectorMode.DROPDOWN,
+            )),
             vol.Required(CONF_STATION_TIMEZONE, default=self.config_entry.options.get(
                 CONF_STATION_TIMEZONE, self.hass.config.time_zone)): SelectSelector(
                     SelectSelectorConfig(options=timezones, mode=SelectSelectorMode.DROPDOWN)),

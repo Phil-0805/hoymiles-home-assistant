@@ -5,6 +5,11 @@ invented. ES flow nodes: grid=1, battery=2, solar=4, load=10, charger=50.
 """
 
 from .cloud_logging import CloudDiagnosticError
+from .const import (
+    CONF_ENDUSER_FLOW_DIRECTION,
+    CONF_REVERSE_ENDUSER_BATTERY_FLOW,
+    ENDUSER_FLOW_DIRECTIONS,
+)
 from .telemetry import number
 from .device_settings import setting_integer
 
@@ -46,6 +51,14 @@ FLOW_STATES = frozenset(FLOW_DIRECTIONS) | {
 POWER_SIGNS = frozenset({"positive", "negative", "zero", "missing", "invalid"})
 
 
+def flow_direction_option(options):
+    """Keep the saved battery-only correction when upgrading an existing entry."""
+    direction = options.get(CONF_ENDUSER_FLOW_DIRECTION)
+    if direction in ENDUSER_FLOW_DIRECTIONS:
+        return direction
+    return "reverse_battery" if options.get(CONF_REVERSE_ENDUSER_BATTERY_FLOW) is True else "standard"
+
+
 def _flow_state(flows, node):
     """Classify direction without retaining any credentials or cloud payload."""
     if flows is None:
@@ -85,7 +98,7 @@ def _directed(value, direction):
     return abs(value) * direction
 
 
-def parse_live(payload, classification, *, reverse_battery_flow=False):
+def parse_live(payload, classification, *, reverse_battery_flow=False, reverse_grid_flow=False):
     """Normalize only the evidenced fields for the selected station schema."""
     if type(classification) is not int or classification not in SUPPORTED_CLASSIFICATIONS:
         raise CloudDiagnosticError("unsupported_profile_operation", "Unsupported Enduser station classification")
@@ -112,7 +125,9 @@ def parse_live(payload, classification, *, reverse_battery_flow=False):
     grid_direction = FLOW_DIRECTIONS.get(_flow_state(flows, 1))
     # Canonical grid power: import positive, export negative.
     raw_grid = number(block.get("gp" if es else "grid"))
-    grid = _directed(raw_grid, -grid_direction if grid_direction is not None else None)
+    if grid_direction is not None and not (es and reverse_grid_flow):
+        grid_direction = -grid_direction
+    grid = _directed(raw_grid, grid_direction)
     if grid is not None:
         result["power"]["grid"] = grid
     if es:

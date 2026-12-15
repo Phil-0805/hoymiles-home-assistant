@@ -146,7 +146,10 @@
     },
     "switch": {"battery_heating": {"name": "Allow battery heating"}},
     "light": {"battery_indicator": {"name": "Battery indicator strip"}},
-    "binary_sensor": {"connected": {"name": "Connection"}}
+    "binary_sensor": {
+      "connected": {"name": "Connection"},
+      "battery_heating": {"name": "Battery heating active"}
+    }
   },
   "options": {
     "step": {
@@ -154,12 +157,12 @@
         "title": "Plant options",
         "description": "Choose your plant’s timezone for daily energy boundaries. Optional history sensors publish sampled values. To reduce database rows, exclude their original sensors in Recorder and use history sensors for historical charts. Originals remain responsive; recording both does not save rows. Existing statistics are not transferred.",
         "data_description": {
-          "reverse_enduser_battery_flow": "Enable if the Hoymiles portal and Home Assistant show opposite battery directions during both charging and discharging. This applies to new readings for this plant.",
+          "enduser_flow_direction": "Choose the correction by comparing with the app or a grid meter. It applies to new readings for this plant.",
           "history_interval": "Choose how often the optional history sensors publish a sample.",
           "station_timezone": "Use the plant’s timezone for daily energy totals."
         },
         "data": {
-          "reverse_enduser_battery_flow": "Reverse battery charge/discharge direction",
+          "enduser_flow_direction": "Power direction correction",
           "history_interval": "History sampling",
           "station_timezone": "Station timezone"
         }
@@ -189,6 +192,7 @@
     }
   },
   "selector": {
+    "enduser_flow_direction": {"options": {"standard": "Standard", "reverse_battery": "Reverse battery direction only", "reverse_grid_and_battery": "Reverse grid and battery directions"}},
     "history_interval": {"options": {"off": "Off", "10": "10 seconds", "15": "15 seconds", "30": "30 seconds", "60": "60 seconds"}},
     "client_profile": {"options": {"home": "S-Miles Home", "installer": "S-Miles Installer (experimental, read only)", "enduser": "S-Miles Enduser (experimental, read only)"}},
     "pv_power_source": {
