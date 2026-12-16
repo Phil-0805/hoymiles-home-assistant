@@ -183,12 +183,20 @@ The b13 direction correction confirmed in
 [#76](https://github.com/Phil-0805/hoymiles-home-assistant/issues/76) applies to
 reported edges. This sample needs the adapter to derive the discharge direction.
 
-The adapter now also accepts a connected sample with positive PV below house
+b14 added a fallback for a connected sample with positive PV below house
 load, explicit zero grid power, and zero EV charger power if that field is
-present. The flow list must be empty or contain only one link between solar and
+present. It required an empty flow list or a single link between solar and
 the house. The battery magnitude must agree with house load minus PV within both
 10 W and 1% of the reported battery magnitude. This local tolerance allows small
 discrepancies in the measured balance. The adapter publishes the reported
 battery magnitude with a discharge sign and records
-`inferred_from_pv_and_house_load` in diagnostics. The exact-match rule for
-zero PV still applies. Confirmation on the reported station is pending.
+`inferred_from_pv_and_house_load` in diagnostics.
+
+The [b14 follow-up from bigrup](https://github.com/Phil-0805/hoymiles-home-assistant/issues/79#issuecomment-7771299101)
+shows two edges, PV to grid and house to grid, at a measured 0 W grid power.
+With 31 W PV and 2,086 W house load, the 2,055 W battery magnitude matches
+the balance exactly. The fallback now allows valid edges among PV, house
+and grid in this zero-grid case. Any reported battery direction still takes
+precedence. Missing or invalid flow lists, charger edges, and nonzero grid
+power prevent the inference. The zero-PV exact-match rule still applies.
+Confirmation of this follow-up on the reported station is pending.
