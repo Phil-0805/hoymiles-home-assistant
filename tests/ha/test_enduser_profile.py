@@ -358,11 +358,15 @@ def test_enduser_house_load_direction_requires_matching_measurements(power_chang
     ({"bp": 0}, [], 0, False),
     ({}, None, None, False),
     ({}, [{"o": 4, "i": 50}], None, False),
-    ({}, [{"o": 4, "i": 1}], None, False),
+    ({}, [{"o": 4, "i": 1}], -2005, True),
+    ({"gp": 1}, [{"o": 4, "i": 1}, {"o": 10, "i": 1}], None, False),
+    ({"pp": 0, "bp": 2075}, [{"o": 10, "i": 1}], None, False),
+    ({}, [{"o": 4, "i": 1}, {"o": 10, "i": 1}, {"o": 1, "i": 50}], None, False),
+    ({}, [{"o": 4, "i": 1}, {"o": 10, "i": 1}, {"o": 4}], None, False),
     ({}, [{"o": 4, "i": 999}], None, False),
     ({}, [{"o": True, "i": 10}], None, False),
     ({}, [{"o": 4, "i": 2}, {"o": 2, "i": 10}], None, False),
-    ({}, [{"o": 2, "i": 10}], 2005, False),
+    ({}, [{"o": 2, "i": 10}, {"o": 4, "i": 1}], 2005, False),
 ])
 def test_enduser_pv_and_house_load_discharge_requires_consistent_sample(changes, flow, expected, inferred):
     power = {"pp": 70, "gp": 0, "lp": 2075, "bp": 2005, "sp": 0, **changes}
@@ -636,15 +640,21 @@ async def test_house_load_discharge_counts_towards_daily_energy(enduser_energy_s
     assert diagnostic["battery"]["enduser_direction"]["inferred_from_house_load"] is True
 
 
-async def test_issue_79_pv_and_house_load_discharge_counts_towards_daily_energy(enduser_energy_station, freezer, hass):
+@pytest.mark.parametrize("flow,pv,load,magnitude,energy", [
+    ([], 70, 2075, 2005, 5.569),
+    ([{"o": 4, "i": 1}, {"o": 10, "i": 1}], 31, 2086, 2055, 5.708),
+])
+async def test_issue_79_pv_and_house_load_discharge_counts_towards_daily_energy(
+    enduser_energy_station, freezer, hass, flow, pv, load, magnitude, energy,
+):
     coordinator, publish, entities = enduser_energy_station
-    payload = es(es={"pp": 70, "gp": 0, "lp": 2075, "bp": 2005}, flow=[])
+    payload = es(es={"pp": pv, "gp": 0, "lp": load, "bp": magnitude}, flow=flow)
     await publish(payload, reverse_battery_flow=True, reverse_grid_flow=True)
     freezer.tick(10)
     await publish(payload, reverse_battery_flow=True, reverse_grid_flow=True)
-    assert entities["battery_power"].native_value == -2005
+    assert entities["battery_power"].native_value == -magnitude
     assert entities["battery_charge_energy_today"].native_value == 0
-    assert entities["battery_discharge_energy_today"].native_value == pytest.approx(5.569)
+    assert entities["battery_discharge_energy_today"].native_value == pytest.approx(energy)
     diagnostic = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=coordinator))
     assert diagnostic["battery"]["activity_source"] == "enduser_pv_and_house_load"
     assert diagnostic["battery"]["enduser_direction"]["inferred_from_pv_and_house_load"] is True

@@ -147,13 +147,14 @@ def parse_live(payload, classification, *, reverse_battery_flow=False, reverse_g
         if can_infer_discharge:
             magnitude = abs(battery_power)
             inferred_from_house_load = flows == [] and pv == 0 and magnitude == load
-            # Only the PV-to-house link may be present. Its orientation is
-            # irrelevant because the measured PV and load establish the balance.
-            pv_only_flow = not flows or (
-                len(flows) == 1 and {flows[0]["o"], flows[0]["i"]} == {4, 10}
+            # Grid edges can occur at zero measured grid power. The balance
+            # uses the measurements and excludes flows involving the charger.
+            house_supply_flows = all(
+                edge["o"] in {1, 4, 10} and edge["i"] in {1, 4, 10}
+                for edge in flows
             )
             inferred_from_pv_and_house_load = (
-                pv > 0 and pv_only_flow
+                pv > 0 and house_supply_flows
                 and abs((load - pv) - magnitude) <= min(10, magnitude * 0.01)
             )
         if inferred_from_house_load or inferred_from_pv_and_house_load:
