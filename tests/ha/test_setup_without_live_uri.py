@@ -10,6 +10,7 @@ import pytest
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.config_entries import current_entry, ConfigEntryState
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.translation import async_get_translations, async_translate_state
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -117,6 +118,15 @@ async def test_heating_binary_sensor_appears_with_live_status_and_tracks_availab
         entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
         assert entity_id is not None
         assert hass.states.get(entity_id).state == "on"
+        heating = registry.async_get(entity_id)
+        assert heating is not None
+        for language, labels in (("de", ("Heizt", "Inaktiv")), ("en", ("Heating", "Inactive"))):
+            hass.config.language = language
+            await async_get_translations(hass, language, "entity", {DOMAIN})
+            for state, label in zip(("on", "off"), labels, strict=True):
+                assert async_translate_state(
+                    hass, state, heating.domain, heating.platform, heating.translation_key, "heat",
+                ) == label
         for live, available, expected in (
             ({**SAMPLE, "bhs": "0"}, True, "off"),
             ({**SAMPLE, "bhs": True}, True, "unavailable"),

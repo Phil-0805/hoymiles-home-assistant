@@ -16,3 +16,8 @@ Home app and check whether **Battery energy discharged today** increases.
 Thanks to @bigrup for the measurements and testing.
 [Issue #79](https://github.com/Phil-0805/hoymiles-home-assistant/issues/79) ·
 [Related issue #67](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67)
+
+## Battery heating labels
+
+The battery heating sensor now shows **Heating** or **Inactive** in English
+and **Heizt** or **Inaktiv** in German.
