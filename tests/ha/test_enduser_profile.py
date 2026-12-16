@@ -217,6 +217,7 @@ async def test_flow_direction_override_is_local_to_selected_station(reverse_grid
     assert corrected["_enduser_battery_direction"] == {
         "flow": "in", "reported_power_sign": "positive", "flow_reversed": True,
         "inferred_from_house_load": False,
+        "inferred_from_pv_and_house_load": False,
     }
     assert api._session.post.call_count == 6
 
@@ -301,6 +302,7 @@ def test_enduser_battery_direction_diagnostics_preserve_power_behavior(
     assert live["_enduser_battery_direction"] == {
         "flow": expected_flow, "reported_power_sign": expected_sign, "flow_reversed": False,
         "inferred_from_house_load": False,
+        "inferred_from_pv_and_house_load": False,
     }
     reversed_live = parse_live(payload, 5, reverse_battery_flow=True)
     expected_reversed_power = None if expected_power is None else -expected_power
@@ -313,7 +315,7 @@ def test_enduser_battery_direction_diagnostics_preserve_power_behavior(
     ({}, [], -735),
     ({"bp": "-735"}, [], -735),
     ({"pp": None}, [], None),
-    ({"pp": 1}, [], None),
+    ({"pp": 20}, [], None),
     ({"gp": None}, [], None),
     ({"gp": 1}, [], None),
     ({"lp": None}, [], None),
@@ -335,6 +337,38 @@ def test_enduser_house_load_direction_requires_matching_measurements(power_chang
     )
     if expected is not None and flow == []:
         assert parse_live(es(es=power, flow=flow), 5)["power"]["bat"] == expected
+
+
+@pytest.mark.parametrize("changes,flow,expected,inferred", [
+    ({}, [], -2005, True),
+    ({"pp": 1, "lp": 735, "bp": 735}, [], -735, True),
+    ({"pp": "63", "bp": "-2005"}, [{"o": 4, "i": 10}], -2005, True),
+    ({"pp": 72}, [{"o": 10, "i": 4}], -2005, True),
+    ({"bp": 1995}, [], -1995, True),
+    ({"bp": 1994}, [], None, False),
+    ({"pp": 70, "lp": 100, "bp": 29}, [], None, False),
+    ({"pp": 2100}, [], None, False),
+    ({"pp": -70}, [], None, False),
+    ({"pp": True}, [], None, False),
+    ({"gp": None}, [], None, False),
+    ({"gp": 1}, [], None, False),
+    ({"sp": 1}, [], None, False),
+    ({"sp": "invalid"}, [], None, False),
+    ({"bp": None}, [], None, False),
+    ({"bp": 0}, [], 0, False),
+    ({}, None, None, False),
+    ({}, [{"o": 4, "i": 50}], None, False),
+    ({}, [{"o": 4, "i": 1}], None, False),
+    ({}, [{"o": 4, "i": 999}], None, False),
+    ({}, [{"o": True, "i": 10}], None, False),
+    ({}, [{"o": 4, "i": 2}, {"o": 2, "i": 10}], None, False),
+    ({}, [{"o": 2, "i": 10}], 2005, False),
+])
+def test_enduser_pv_and_house_load_discharge_requires_consistent_sample(changes, flow, expected, inferred):
+    power = {"pp": 70, "gp": 0, "lp": 2075, "bp": 2005, "sp": 0, **changes}
+    live = parse_live(es(es=power, flow=flow), 5, reverse_battery_flow=True, reverse_grid_flow=True)
+    assert live["power"].get("bat") == expected
+    assert live["_enduser_battery_direction"]["inferred_from_pv_and_house_load"] is inferred
 
 
 @pytest.mark.parametrize("bad", [None, True, "nan", "inf", {}, []])
@@ -517,6 +551,7 @@ async def test_coordinator_publishes_es_sensors_and_never_starts_home_readers(ha
         assert diagnostic["battery"]["enduser_direction"] == {
             "flow": "in", "reported_power_sign": "positive", "flow_reversed": False,
             "inferred_from_house_load": False,
+            "inferred_from_pv_and_house_load": False,
         }
         assert diagnostic["battery_sleep"] == {"status": "unsupported_profile"}
         assert SECRET not in json.dumps(diagnostic)
@@ -599,6 +634,20 @@ async def test_house_load_discharge_counts_towards_daily_energy(enduser_energy_s
     diagnostic = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=coordinator))
     assert diagnostic["battery"]["activity_source"] == "enduser_house_load"
     assert diagnostic["battery"]["enduser_direction"]["inferred_from_house_load"] is True
+
+
+async def test_issue_79_pv_and_house_load_discharge_counts_towards_daily_energy(enduser_energy_station, freezer, hass):
+    coordinator, publish, entities = enduser_energy_station
+    payload = es(es={"pp": 70, "gp": 0, "lp": 2075, "bp": 2005}, flow=[])
+    await publish(payload, reverse_battery_flow=True, reverse_grid_flow=True)
+    freezer.tick(10)
+    await publish(payload, reverse_battery_flow=True, reverse_grid_flow=True)
+    assert entities["battery_power"].native_value == -2005
+    assert entities["battery_charge_energy_today"].native_value == 0
+    assert entities["battery_discharge_energy_today"].native_value == pytest.approx(5.569)
+    diagnostic = await async_get_config_entry_diagnostics(hass, SimpleNamespace(runtime_data=coordinator))
+    assert diagnostic["battery"]["activity_source"] == "enduser_pv_and_house_load"
+    assert diagnostic["battery"]["enduser_direction"]["inferred_from_pv_and_house_load"] is True
 
 
 async def test_connected_enduser_keeps_recorded_battery_totals_during_direction_gap(enduser_energy_station, freezer):
