@@ -148,7 +148,7 @@
     "light": {"battery_indicator": {"name": "Battery indicator strip"}},
     "binary_sensor": {
       "connected": {"name": "Connection"},
-      "battery_heating": {"name": "Battery heating active"}
+      "battery_heating": {"name": "Battery heating", "state": {"on": "Heating", "off": "Inactive"}}
     }
   },
   "options": {

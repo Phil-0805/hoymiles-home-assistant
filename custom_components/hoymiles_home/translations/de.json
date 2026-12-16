@@ -148,7 +148,7 @@
     "light": {"battery_indicator": {"name": "Batterie Leuchtstreifen"}},
     "binary_sensor": {
       "connected": {"name": "Verbindung"},
-      "battery_heating": {"name": "Batterieheizung aktiv"}
+      "battery_heating": {"name": "Batterieheizung", "state": {"on": "Heizt", "off": "Inaktiv"}}
     }
   },
   "options": {

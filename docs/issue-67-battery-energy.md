@@ -173,3 +173,22 @@ plant-detail route loaded `index-DQTFoNFj.js` (SHA-256
 charger respectively, and uses `flow` for its direction graphics, with a
 separate EMS flow source. The portal screenshot and diagnostics do not establish
 why the portal had a direction while the integration lacked one.
+
+## Follow-up with PV generation
+
+[#79](https://github.com/Phil-0805/hoymiles-home-assistant/issues/79) reports a
+connected Enduser ES station with roughly 70 W PV, 2,075 W house load, explicit
+0 W grid power, and a battery reading of roughly 2,005 W without a battery edge.
+The b13 direction correction confirmed in
+[#76](https://github.com/Phil-0805/hoymiles-home-assistant/issues/76) applies to
+reported edges. This sample needs the adapter to derive the discharge direction.
+
+The adapter now also accepts a connected sample with positive PV below house
+load, explicit zero grid power, and zero EV charger power if that field is
+present. The flow list must be empty or contain only one link between solar and
+the house. The battery magnitude must agree with house load minus PV within both
+10 W and 1% of the reported battery magnitude. This local tolerance allows small
+discrepancies in the measured balance. The adapter publishes the reported
+battery magnitude with a discharge sign and records
+`inferred_from_pv_and_house_load` in diagnostics. The exact-match rule for
+zero PV still applies. Confirmation on the reported station is pending.

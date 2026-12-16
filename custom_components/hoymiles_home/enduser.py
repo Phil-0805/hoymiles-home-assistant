@@ -137,15 +137,26 @@ def parse_live(payload, classification, *, reverse_battery_flow=False, reverse_g
         battery_direction = FLOW_DIRECTIONS.get(battery_flow)
         if reverse_battery_flow and battery_direction is not None:
             battery_direction = -battery_direction
-        # With no other active flow, only the battery can supply this load.
-        # Require explicit zero sources and an exact match within this sample.
-        inferred_from_house_load = (
-            flows == [] and pv == 0 and raw_grid == 0
+        can_infer_discharge = (
+            battery_flow == "no_edge" and raw_grid == 0
             and ("sp" not in block or number(block["sp"]) == 0)
-            and load is not None and load > 0
-            and battery_power is not None and abs(battery_power) == load
+            and pv is not None and load is not None and 0 <= pv < load
+            and battery_power is not None and battery_power != 0
         )
-        if inferred_from_house_load:
+        inferred_from_house_load = inferred_from_pv_and_house_load = False
+        if can_infer_discharge:
+            magnitude = abs(battery_power)
+            inferred_from_house_load = flows == [] and pv == 0 and magnitude == load
+            # Only the PV-to-house link may be present. Its orientation is
+            # irrelevant because the measured PV and load establish the balance.
+            pv_only_flow = not flows or (
+                len(flows) == 1 and {flows[0]["o"], flows[0]["i"]} == {4, 10}
+            )
+            inferred_from_pv_and_house_load = (
+                pv > 0 and pv_only_flow
+                and abs((load - pv) - magnitude) <= min(10, magnitude * 0.01)
+            )
+        if inferred_from_house_load or inferred_from_pv_and_house_load:
             battery_direction = FLOW_DIRECTIONS["out"]
         battery = _directed(battery_power, battery_direction)
         result["_enduser_battery_direction"] = {
@@ -153,6 +164,7 @@ def parse_live(payload, classification, *, reverse_battery_flow=False, reverse_g
             "reported_power_sign": _power_sign(raw_battery, battery_power),
             "flow_reversed": reverse_battery_flow,
             "inferred_from_house_load": inferred_from_house_load,
+            "inferred_from_pv_and_house_load": inferred_from_pv_and_house_load,
         }
         if battery is not None:
             # Canonical battery power: charge positive, discharge negative.
