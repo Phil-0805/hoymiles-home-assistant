@@ -46,8 +46,7 @@ def pv_power_details(data: dict[str, Any]) -> dict[str, Any]:
     source = selection
     if selection == "auto":
         source = "pv2" if values["pv2"] is not None else "pv"
-    return {"selection": selection, "source": source,
-            "value": values[source], **values}
+    return {"selection": selection, "source": source, "value": values[source], **values}
 
 
 def status_codes(live: dict[str, Any]) -> dict[str, int | float | None]:

@@ -13,30 +13,77 @@ class HoymilesConnectionError(HoymilesError):
     """Connection or response error."""
 
 
-SETTINGS_ERROR_REASONS = frozenset({
-    "invalid_cutoffs", "invalid_heating", "invalid_lighting", "incomplete_display",
-    "invalid_json", "invalid_station", "invalid_command_id", "command_failed",
-    "invalid_settings", "authentication", "rate_limited", "timeout", "connection",
-    "no_unique_target",
-    "invalid_output_phases", "invalid_output_settings",
-})
+SETTINGS_ERROR_REASONS = frozenset(
+    {
+        "invalid_cutoffs",
+        "invalid_heating",
+        "invalid_lighting",
+        "incomplete_display",
+        "invalid_json",
+        "invalid_station",
+        "invalid_command_id",
+        "command_failed",
+        "invalid_settings",
+        "authentication",
+        "rate_limited",
+        "timeout",
+        "connection",
+        "no_unique_target",
+        "invalid_output_phases",
+        "invalid_output_settings",
+    }
+)
 
-SETTINGS_DIAGNOSTIC_FIELDS = frozenset({
-    "sl", "sh", "enable", "r", "g", "b", "slb", "slot", "ldb", "sot", "sid", "code",
-    "power", "max_power", "out_power_total", "out_power_a", "out_power_b", "out_power_c",
-    "power_a", "power_b", "power_c",
-})
+SETTINGS_DIAGNOSTIC_FIELDS = frozenset(
+    {
+        "sl",
+        "sh",
+        "enable",
+        "r",
+        "g",
+        "b",
+        "slb",
+        "slot",
+        "ldb",
+        "sot",
+        "sid",
+        "code",
+        "power",
+        "max_power",
+        "out_power_total",
+        "out_power_a",
+        "out_power_b",
+        "out_power_c",
+        "power_a",
+        "power_b",
+        "power_c",
+    }
+)
 
 
 def setting_response_shape(data):
     """Describe only known field types; never retain values or arbitrary keys."""
+
     def kind(value):
-        return {dict: "object", list: "array", str: "string", int: "integer",
-                float: "number", bool: "boolean", type(None): "null"}.get(type(value), "other")
+        return {
+            dict: "object",
+            list: "array",
+            str: "string",
+            int: "integer",
+            float: "number",
+            bool: "boolean",
+            type(None): "null",
+        }.get(type(value), "other")
+
     fields = SETTINGS_DIAGNOSTIC_FIELDS
-    return {"type": kind(data), "field_types": {
-        key: kind(data[key]) for key in sorted(fields) if isinstance(data, dict) and key in data
-    }}
+    return {
+        "type": kind(data),
+        "field_types": {
+            key: kind(data[key])
+            for key in sorted(fields)
+            if isinstance(data, dict) and key in data
+        },
+    }
 
 
 class HoymilesSettingsError(HoymilesConnectionError):
@@ -58,12 +105,26 @@ class HoymilesRateLimitError(HoymilesConnectionError):
         self.retry_after = min(86400, max(1, retry_after))
 
 
-TELEMETRY_READ_REASONS = frozenset({
-    "not_requested", "pending", "success", "connection", "authentication", "rate_limited", "timeout",
-    "invalid_protobuf", "empty_axis", "oversized_axis", "unsupported_axis_format",
-    "unordered_axis", "misaligned_series", "duplicate_series", "invalid_cutoff",
-    "station_date_mismatch",
-})
+TELEMETRY_READ_REASONS = frozenset(
+    {
+        "not_requested",
+        "pending",
+        "success",
+        "connection",
+        "authentication",
+        "rate_limited",
+        "timeout",
+        "invalid_protobuf",
+        "empty_axis",
+        "oversized_axis",
+        "unsupported_axis_format",
+        "unordered_axis",
+        "misaligned_series",
+        "duplicate_series",
+        "invalid_cutoff",
+        "station_date_mismatch",
+    }
+)
 
 
 class HoymilesTelemetryError(HoymilesConnectionError):
@@ -71,4 +132,8 @@ class HoymilesTelemetryError(HoymilesConnectionError):
 
     def __init__(self, reason):
         super().__init__("Invalid telemetry response")
-        self.reason = reason if type(reason) is str and reason in TELEMETRY_READ_REASONS else "invalid_protobuf"
+        self.reason = (
+            reason
+            if type(reason) is str and reason in TELEMETRY_READ_REASONS
+            else "invalid_protobuf"
+        )

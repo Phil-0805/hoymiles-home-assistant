@@ -26,21 +26,43 @@ async def async_setup_entry(
 ) -> None:
     """Set up battery setting numbers."""
     coordinator = entry.runtime_data
-    async_add_entities([
-        HoymilesBatteryReserveSocNumber(coordinator, entry),
-    ])
+    async_add_entities(
+        [
+            HoymilesBatteryReserveSocNumber(coordinator, entry),
+        ]
+    )
     if coordinator.battery_controls:
-        async_add_entities([
-            HoymilesBatteryCutoffNumber(coordinator, entry, "sl"),
-            HoymilesBatteryCutoffNumber(coordinator, entry, "sh"),
-            HoymilesOutputPowerNumber(coordinator, entry),
-        ])
+        async_add_entities(
+            [
+                HoymilesBatteryCutoffNumber(coordinator, entry, "sl"),
+                HoymilesBatteryCutoffNumber(coordinator, entry, "sh"),
+                HoymilesOutputPowerNumber(coordinator, entry),
+            ]
+        )
     if coordinator.device_controls:
-        async_add_entities([
-            HoymilesDeviceSettingNumber(coordinator, entry, "display_brightness", "ldb", 100, PERCENTAGE),
-            HoymilesDeviceSettingNumber(coordinator, entry, "display_off_delay", "sot", 3600, UnitOfTime.SECONDS),
-            HoymilesDeviceSettingNumber(coordinator, entry, "strip_off_delay", "slot", 3600, UnitOfTime.SECONDS),
-        ])
+        async_add_entities(
+            [
+                HoymilesDeviceSettingNumber(
+                    coordinator, entry, "display_brightness", "ldb", 100, PERCENTAGE
+                ),
+                HoymilesDeviceSettingNumber(
+                    coordinator,
+                    entry,
+                    "display_off_delay",
+                    "sot",
+                    3600,
+                    UnitOfTime.SECONDS,
+                ),
+                HoymilesDeviceSettingNumber(
+                    coordinator,
+                    entry,
+                    "strip_off_delay",
+                    "slot",
+                    3600,
+                    UnitOfTime.SECONDS,
+                ),
+            ]
+        )
 
 
 class HoymilesBatteryReserveSocNumber(HoymilesEntity, NumberEntity):
@@ -76,18 +98,22 @@ class HoymilesBatteryReserveSocNumber(HoymilesEntity, NumberEntity):
 
     @property
     def native_value(self) -> float | None:
-        value = (
-            self.coordinator.battery_settings.get("active_settings", {}).get(
-                "reserve_soc"
-            )
+        value = self.coordinator.battery_settings.get("active_settings", {}).get(
+            "reserve_soc"
         )
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             return float(value)
         return None
 
     async def async_set_native_value(self, value: float) -> None:
-        if (type(value) not in (int, float) or not 10 <= value <= 100 or int(value) != value):
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_reserve_soc")
+        if (
+            type(value) not in (int, float)
+            or not 10 <= value <= 100
+            or int(value) != value
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_reserve_soc"
+            )
         try:
             await self.coordinator.async_set_battery_reserve_soc(int(value))
         except HoymilesError as err:
@@ -110,20 +136,35 @@ class HoymilesDeviceSettingNumber(DeviceSettingsEntity, NumberEntity):
 
     @property
     def available(self):
-        return (super().available and self.field in self.values
-                and not (self.field in OFF_DELAY_FIELDS and self.values[self.field] == OFF_DELAY_NEVER))
+        return (
+            super().available
+            and self.field in self.values
+            and not (
+                self.field in OFF_DELAY_FIELDS
+                and self.values[self.field] == OFF_DELAY_NEVER
+            )
+        )
 
     @property
     def native_value(self):
         value = self.values.get(self.field)
-        if value is None or (self.field in OFF_DELAY_FIELDS and value == OFF_DELAY_NEVER):
+        if value is None or (
+            self.field in OFF_DELAY_FIELDS and value == OFF_DELAY_NEVER
+        ):
             return None
         return round(value * 100 / 255) if self.field == "ldb" else value
 
     async def async_set_native_value(self, value):
-        if (isinstance(value, bool) or not isinstance(value, (int, float))
-                or not 0 <= value <= self.native_max_value or int(value) != value):
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_device_setting_value")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value <= self.native_max_value
+            or int(value) != value
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_device_setting_value",
+            )
         raw = round(value * 255 / 100) if self.field == "ldb" else int(value)
         await self._async_change(self.manager.async_set_lighting({self.field: raw}))
 
@@ -158,8 +199,14 @@ class HoymilesBatteryCutoffNumber(DeviceSettingsEntity, NumberEntity):
         return min(70, upper - 10) if self.field == "sl" else 100
 
     async def async_set_native_value(self, value):
-        if (type(value) not in (int, float) or not 10 <= value <= 100 or int(value) != value):
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_battery_cutoff")
+        if (
+            type(value) not in (int, float)
+            or not 10 <= value <= 100
+            or int(value) != value
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_battery_cutoff"
+            )
         await self._async_change(self.manager.async_set_cutoff(self.field, int(value)))
 
 
@@ -178,14 +225,19 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
 
     @property
     def available(self):
-        return (self.coordinator.last_update_success and self.controls_enabled
-                and self.manager.display_status() != "unavailable")
+        return (
+            self.coordinator.last_update_success
+            and self.controls_enabled
+            and self.manager.display_status() != "unavailable"
+        )
 
     @property
     def extra_state_attributes(self):
         stamp = self.manager.updated.get("output_power")
-        return {"value_status": self.manager.display_status(),
-                "last_confirmed_at": stamp.isoformat() if stamp is not None else None}
+        return {
+            "value_status": self.manager.display_status(),
+            "last_confirmed_at": stamp.isoformat() if stamp is not None else None,
+        }
 
     @property
     def native_value(self):
@@ -198,7 +250,12 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
         return (self.manager.output or {}).get("limits", {}).get("total", 100)
 
     async def async_set_native_value(self, value):
-        if (type(value) not in (int, float) or not 100 <= value <= 2**31 - 1
-                or int(value) != value):
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_output_power")
+        if (
+            type(value) not in (int, float)
+            or not 100 <= value <= 2**31 - 1
+            or int(value) != value
+        ):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_output_power"
+            )
         await self._async_change(self.manager.async_set_power(int(value)))

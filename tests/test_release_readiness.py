@@ -18,8 +18,13 @@ COMMIT = "a" * 40
 
 class TestReleaseReadiness(unittest.TestCase):
     def fixture(self):
-        return dict(schema_version=1, target_version="1.2.3", candidate_commit=COMMIT,
-                    maintainer_approved=True, limitations_reviewed=True)
+        return dict(
+            schema_version=1,
+            target_version="1.2.3",
+            candidate_commit=COMMIT,
+            maintainer_approved=True,
+            limitations_reviewed=True,
+        )
 
     def test_version_and_commit_bound_decision(self):
         data = self.fixture()
@@ -44,11 +49,12 @@ class TestReleaseReadiness(unittest.TestCase):
             self.assertTrue(readiness.validate(value, "1.2.3", COMMIT))
 
     def test_cli_never_prints_private_payload(self):
-        for payload in ("", '{"private-note": "DO-NOT-LOG"}', 'DO-NOT-LOG'):
+        for payload in ("", '{"private-note": "DO-NOT-LOG"}', "DO-NOT-LOG"):
             result = subprocess.run(
                 [sys.executable, str(SCRIPT), "--version", "1.2.3", "--commit", COMMIT],
                 env={**os.environ, "RELEASE_READINESS_JSON": payload},
-                capture_output=True, text=True,
+                capture_output=True,
+                text=True,
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("DO-NOT-LOG", result.stdout + result.stderr)

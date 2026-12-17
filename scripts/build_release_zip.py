@@ -11,7 +11,9 @@ PREFIX = Path("custom_components") / DOMAIN
 
 
 def tracked_files(root):
-    raw = subprocess.check_output(["git", "ls-files", "-z", "--", PREFIX.as_posix()], cwd=root)
+    raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", PREFIX.as_posix()], cwd=root
+    )
     return [Path(name.decode("utf-8")) for name in raw.split(b"\0") if name]
 
 
@@ -24,15 +26,25 @@ def build_archive(root, output):
     for relative in sorted(tracked_files(root)):
         name = relative.relative_to(PREFIX)
         source = root / relative
-        if (".." in relative.parts or "__pycache__" in name.parts
-                or source.is_symlink() or not source.is_file()
-                or source.resolve() != (root / PREFIX).resolve().joinpath(name)):
+        if (
+            ".." in relative.parts
+            or "__pycache__" in name.parts
+            or source.is_symlink()
+            or not source.is_file()
+            or source.resolve() != (root / PREFIX).resolve().joinpath(name)
+        ):
             raise ValueError("Unsafe or missing release file")
-        if source.suffix in {".pyc", ".pyo"} or any(part.startswith(".") for part in name.parts):
+        if source.suffix in {".pyc", ".pyo"} or any(
+            part.startswith(".") for part in name.parts
+        ):
             raise ValueError("Unexpected generated or hidden release file")
         files.append((source, name.as_posix()))
     license_file = root / "LICENSE"
-    if not license_file.is_file() or license_file.is_symlink() or license_file.resolve() != root.resolve() / "LICENSE":
+    if (
+        not license_file.is_file()
+        or license_file.is_symlink()
+        or license_file.resolve() != root.resolve() / "LICENSE"
+    ):
         raise ValueError("Release license is missing or unsafe")
     if "LICENSE" in {name for _, name in files}:
         raise ValueError("Ambiguous release license")

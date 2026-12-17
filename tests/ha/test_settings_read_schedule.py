@@ -11,7 +11,10 @@ from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.device_settings import read_retry_delay
 from custom_components.hoymiles_home.errors import (
-    HoymilesAuthError, HoymilesConnectionError, HoymilesRateLimitError, HoymilesSettingsError,
+    HoymilesAuthError,
+    HoymilesConnectionError,
+    HoymilesRateLimitError,
+    HoymilesSettingsError,
 )
 from custom_components.hoymiles_home.output_power import parse_output_settings
 
@@ -26,9 +29,13 @@ async def settings(hass, freezer):
     api.async_heating_settings.return_value = {"enable": 1}
     api.async_light_display_settings.return_value = deepcopy(LIGHT)
     api.async_cutoff_settings.return_value = {"sl": 10, "sh": 100}
-    api.async_output_power_settings.return_value = parse_output_settings({"power": 600, "max_power": 800}, [])
+    api.async_output_power_settings.return_value = parse_output_settings(
+        {"power": 600, "max_power": 800}, []
+    )
     api.async_battery_settings.return_value = {"readable": True}
-    coordinator = HoymilesHomeCoordinator(hass, api, 123, device_controls=True, battery_controls=True)
+    coordinator = HoymilesHomeCoordinator(
+        hass, api, 123, device_controls=True, battery_controls=True
+    )
     coordinator.device_tree = deepcopy(TREE)
     try:
         yield coordinator, api, coordinator.device_settings
@@ -36,13 +43,20 @@ async def settings(hass, freezer):
         await coordinator.async_shutdown()
 
 
-async def test_only_failed_feature_retries_after_completion_and_success_cancels_retry(settings, freezer):
+async def test_only_failed_feature_retries_after_completion_and_success_cancels_retry(
+    settings, freezer
+):
     _, api, manager = settings
-    api.async_light_display_settings.side_effect = [CloudDiagnosticError("cloud_rejected", "synthetic"), LIGHT]
+    api.async_light_display_settings.side_effect = [
+        CloudDiagnosticError("cloud_rejected", "synthetic"),
+        LIGHT,
+    ]
     await manager.start()
     regular = manager.next_allowed
     assert manager.available("heating") and not manager.available("lighting")
-    assert manager.read_retry_at == {"lighting": datetime.now(UTC) + timedelta(seconds=60)}
+    assert manager.read_retry_at == {
+        "lighting": datetime.now(UTC) + timedelta(seconds=60)
+    }
     freezer.tick(timedelta(seconds=59))
     assert manager.start() is None
     freezer.tick(timedelta(seconds=1))
@@ -80,23 +94,35 @@ async def test_two_retries_then_regular_thirty_minute_cycle(settings, freezer):
     assert manager.read_retry_at["lighting"] == datetime.now(UTC) + timedelta(minutes=1)
 
 
-async def test_retry_wait_is_from_failure_completion_not_request_start(settings, freezer):
+async def test_retry_wait_is_from_failure_completion_not_request_start(
+    settings, freezer
+):
     _, api, manager = settings
+
     async def slow_failure(*args):
         freezer.tick(timedelta(seconds=40))
         raise HoymilesConnectionError("synthetic")
+
     api.async_light_display_settings.side_effect = slow_failure
     await manager.start()
-    assert manager.read_retry_at["lighting"] == manager.last_attempt + timedelta(seconds=100)
+    assert manager.read_retry_at["lighting"] == manager.last_attempt + timedelta(
+        seconds=100
+    )
 
 
-@pytest.mark.parametrize("error", [
-    HoymilesAuthError("synthetic"), HoymilesRateLimitError("synthetic", 3600),
-    HoymilesSettingsError("invalid_lighting", "synthetic"),
-    CloudDiagnosticError("redirect_rejected", "synthetic"),
-    CloudDiagnosticError("http_error", "synthetic"),
-])
-async def test_auth_rate_structural_and_unsafe_errors_do_not_accelerate_reads(settings, freezer, error):
+@pytest.mark.parametrize(
+    "error",
+    [
+        HoymilesAuthError("synthetic"),
+        HoymilesRateLimitError("synthetic", 3600),
+        HoymilesSettingsError("invalid_lighting", "synthetic"),
+        CloudDiagnosticError("redirect_rejected", "synthetic"),
+        CloudDiagnosticError("http_error", "synthetic"),
+    ],
+)
+async def test_auth_rate_structural_and_unsafe_errors_do_not_accelerate_reads(
+    settings, freezer, error
+):
     _, api, manager = settings
     api.async_heating_settings.side_effect = error
     await manager.start()
@@ -111,7 +137,9 @@ async def test_auth_rate_structural_and_unsafe_errors_do_not_accelerate_reads(se
 
 
 @pytest.mark.parametrize("change", ["permission", "unload", "ambiguous_target"])
-async def test_retry_revalidates_permission_unload_and_target(settings, freezer, change):
+async def test_retry_revalidates_permission_unload_and_target(
+    settings, freezer, change
+):
     coordinator, api, manager = settings
     api.async_light_display_settings.side_effect = HoymilesConnectionError("synthetic")
     await manager.start()
@@ -133,10 +161,12 @@ async def test_inflight_retry_coalesces_with_manual_refresh(settings, freezer):
     api.async_light_display_settings.side_effect = HoymilesConnectionError("synthetic")
     await manager.start()
     started, finish = asyncio.Event(), asyncio.Event()
+
     async def recover(*args):
         started.set()
         await finish.wait()
         return deepcopy(LIGHT)
+
     api.async_light_display_settings.side_effect = recover
     freezer.tick(timedelta(minutes=1))
     task = manager.start()
@@ -166,23 +196,32 @@ async def test_read_recovery_never_repeats_a_failed_write(settings, freezer):
 
 async def test_whole_read_timeout_does_not_disable_already_successful_feature(settings):
     _, api, manager = settings
+
     async def pending(*args):
         await asyncio.Event().wait()
+
     api.async_light_display_settings.side_effect = pending
     real_timeout = asyncio.timeout
-    with patch("custom_components.hoymiles_home.device_settings.asyncio.timeout",
-               side_effect=lambda _: real_timeout(0)):
+    with patch(
+        "custom_components.hoymiles_home.device_settings.asyncio.timeout",
+        side_effect=lambda _: real_timeout(0),
+    ):
         await manager.start()
     assert manager.available("heating")
     assert manager.status["lighting"] == "unavailable"
     assert set(manager.read_retry_at) == {"lighting"}
 
 
-@pytest.mark.parametrize("attribute,read_method", [
-    ("cutoff_settings", "async_cutoff_settings"),
-    ("output_settings", "async_output_power_settings"),
-])
-async def test_cutoffs_and_output_share_bounded_read_recovery(settings, freezer, attribute, read_method):
+@pytest.mark.parametrize(
+    "attribute,read_method",
+    [
+        ("cutoff_settings", "async_cutoff_settings"),
+        ("output_settings", "async_output_power_settings"),
+    ],
+)
+async def test_cutoffs_and_output_share_bounded_read_recovery(
+    settings, freezer, attribute, read_method
+):
     coordinator, api, _ = settings
     manager = getattr(coordinator, attribute)
     method = getattr(api, read_method)
@@ -197,14 +236,21 @@ async def test_cutoffs_and_output_share_bounded_read_recovery(settings, freezer,
     assert all(state == "readable" for state in manager.status.values())
 
 
-async def test_battery_mode_reads_retry_on_live_tick_then_reset_on_success(settings, freezer):
+async def test_battery_mode_reads_retry_on_live_tick_then_reset_on_success(
+    settings, freezer
+):
     coordinator, api, _ = settings
     api.async_live.return_value = {"con": 0, "dly": 3000}
     api.async_station_realtime.return_value = {}
-    api.async_battery_settings.side_effect = [HoymilesConnectionError("synthetic"), {"readable": True}]
+    api.async_battery_settings.side_effect = [
+        HoymilesConnectionError("synthetic"),
+        {"readable": True},
+    ]
     await coordinator._async_update_data()
     await coordinator._battery_settings_task
-    assert coordinator._battery_read_retry_at == datetime.now(UTC) + timedelta(minutes=1)
+    assert coordinator._battery_read_retry_at == datetime.now(UTC) + timedelta(
+        minutes=1
+    )
     freezer.tick(timedelta(seconds=59))
     await coordinator._async_update_data()
     api.async_battery_settings.assert_awaited_once()

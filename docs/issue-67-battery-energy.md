@@ -200,3 +200,17 @@ and grid in this zero-grid case. Any reported battery direction still takes
 precedence. Missing or invalid flow lists, charger edges, and nonzero grid
 power prevent the inference. The zero-PV exact-match rule still applies.
 Confirmation of this follow-up on the reported station is pending.
+
+A separate [b15 report in #79](https://github.com/Phil-0805/hoymiles-home-assistant/issues/79)
+shows the solar charging case on a HiOne-16T-G3 with a HiBox-63T-G3 and the
+standard direction setting. Battery power was unavailable in Home Assistant
+while SOC remained available. The portal showed about 4,220 W PV, 3,840 W
+house load, 0 W grid power and 383 W battery charging. The portal values are
+rounded and the report does not include the matching live flow list.
+
+The zero-grid PV fallback now also accepts a solar surplus when its magnitude
+agrees with the battery reading within the existing tolerance. It publishes
+the reported battery magnitude as positive charging power. The same flow
+validation and reported-direction precedence apply. A synthetic regression
+sample using the portal values verifies that the daily charged counter
+increases. Confirmation on the reported station is pending.

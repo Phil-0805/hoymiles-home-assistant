@@ -7,7 +7,11 @@ from urllib.parse import urlsplit
 def trusted_hoymiles_url(url: str) -> bool:
     """Only send the account token to HTTPS endpoints owned by Hoymiles."""
     # urlsplit strips some control characters; reject them before parsing.
-    if not isinstance(url, str) or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url) or "\\" in url:
+    if (
+        not isinstance(url, str)
+        or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url)
+        or "\\" in url
+    ):
         return False
     try:
         parsed = urlsplit(url)
@@ -16,7 +20,10 @@ def trusted_hoymiles_url(url: str) -> bool:
             parsed.scheme == "https"
             and host is not None
             and (host == "hoymiles.com" or host.endswith(".hoymiles.com"))
-            and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in host.split("."))
+            and all(
+                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                for label in host.split(".")
+            )
             and not parsed.fragment
             and parsed.username is None
             and parsed.password is None
@@ -28,14 +35,18 @@ def trusted_hoymiles_url(url: str) -> bool:
 
 # Production API hosts explicitly listed in the inspected Android DNS manager.
 # Static/CDN, telemetry-only and test hosts are deliberately not login targets.
-AUTH_REDIRECT_HOSTS = frozenset({"euapi.hoymiles.com", "neapi.hoymiles.com", "indapi.hoymiles.com"})
+AUTH_REDIRECT_HOSTS = frozenset(
+    {"euapi.hoymiles.com", "neapi.hoymiles.com", "indapi.hoymiles.com"}
+)
 AUTH_PATHS = frozenset({"/iam/pub/3/auth/pre-insp", "/iam/pub/3/auth/login"})
 
 
 def trusted_auth_base(value: str) -> bool:
     """Routing responses may name only an exact production authentication base."""
     return isinstance(value, str) and value in {
-        f"https://{host}{suffix}" for host in AUTH_REDIRECT_HOSTS for suffix in ("", "/")
+        f"https://{host}{suffix}"
+        for host in AUTH_REDIRECT_HOSTS
+        for suffix in ("", "/")
     }
 
 
@@ -53,6 +64,7 @@ def trusted_auth_redirect(source: str, target: str) -> bool:
         and destination.path == origin.path
         # Observed manufacturer 307 target (2026-11-06) adds this exact marker.
         # Match the raw query so duplicates, extra keys and encodings stay out.
-        and not origin.query and destination.query in ("", "times=1")
+        and not origin.query
+        and destination.query in ("", "times=1")
         and target != source
     )

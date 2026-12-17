@@ -14,7 +14,10 @@ from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.device_settings import light_target, parse_cutoffs
 from custom_components.hoymiles_home.diagnostics import _cutoff_diagnostics
 from custom_components.hoymiles_home.errors import HoymilesConnectionError
-from custom_components.hoymiles_home.number import HoymilesBatteryCutoffNumber, async_setup_entry
+from custom_components.hoymiles_home.number import (
+    HoymilesBatteryCutoffNumber,
+    async_setup_entry,
+)
 
 TARGET = {"dev_sn": "ABCDEF000001", "dtu_sn": "ABCDEF000002"}
 TREE = [{"type": 12, "sn": TARGET["dev_sn"], "dtu_sn": TARGET["dtu_sn"]}]
@@ -35,10 +38,23 @@ async def cutoffs(hass):
     await coordinator.async_shutdown()
 
 
-@pytest.mark.parametrize("data", [{}, {"sl": 10}, {"sh": 100}, {"sl": True, "sh": 100},
-    {"sl": 9, "sh": 100}, {"sl": 71, "sh": 100}, {"sl": 10, "sh": 49},
-    {"sl": 10, "sh": 101}, {"sl": 50, "sh": 50}, {"sl": 50, "sh": 59},
-    {"sl": "10.0", "sh": 100}, {"sl": 10, "sh": 90.0}])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"sl": 10},
+        {"sh": 100},
+        {"sl": True, "sh": 100},
+        {"sl": 9, "sh": 100},
+        {"sl": 71, "sh": 100},
+        {"sl": 10, "sh": 49},
+        {"sl": 10, "sh": 101},
+        {"sl": 50, "sh": 50},
+        {"sl": 50, "sh": 59},
+        {"sl": "10.0", "sh": 100},
+        {"sl": 10, "sh": 90.0},
+    ],
+)
 def test_missing_defaults_and_out_of_app_range_never_enable_control(data):
     with pytest.raises(HoymilesConnectionError):
         parse_cutoffs(data)
@@ -46,7 +62,10 @@ def test_missing_defaults_and_out_of_app_range_never_enable_control(data):
 
 def test_mobile_missing_dtu_is_empty_and_never_inherits_web_fallback():
     tree = [{"type": 12, "sn": TARGET["dev_sn"]}]
-    assert light_target(tree, mobile_addressing=True) == {"dev_sn": TARGET["dev_sn"], "dtu_sn": ""}
+    assert light_target(tree, mobile_addressing=True) == {
+        "dev_sn": TARGET["dev_sn"],
+        "dtu_sn": "",
+    }
     assert light_target(tree)["dtu_sn"] == TARGET["dev_sn"]
 
 
@@ -54,16 +73,23 @@ async def test_mobile_empty_dtu_is_transmitted_as_empty():
     api = HoymilesHomeClient(AsyncMock(), "test@example.com", "synthetic")
     api.async_ensure_login = AsyncMock()
     api._json = AsyncMock(return_value={"status": 0, "data": "job"})
-    api._async_poll_station_setting_job = AsyncMock(return_value={"code": 0, "data": {"sl": 20, "sh": 90}})
+    api._async_poll_station_setting_job = AsyncMock(
+        return_value={"code": 0, "data": {"sl": 20, "sh": 90}}
+    )
     await api.async_cutoff_settings({"dev_sn": TARGET["dev_sn"], "dtu_sn": ""})
     assert api._json.await_args.args[1]["dtu_sn"] == ""
 
 
-@pytest.mark.parametrize("field,value,fresh,expected", [
-    ("sh", 80, {"sl": 25, "sh": 95}, {"sl": 25, "sh": 80}),
-    ("sl", 30, {"sl": 12, "sh": 90}, {"sl": 30, "sh": 90}),
-])
-async def test_either_cutoff_preserves_other_fresh_app_threshold(cutoffs, field, value, fresh, expected):
+@pytest.mark.parametrize(
+    "field,value,fresh,expected",
+    [
+        ("sh", 80, {"sl": 25, "sh": 95}, {"sl": 25, "sh": 80}),
+        ("sl", 30, {"sl": 12, "sh": 90}, {"sl": 30, "sh": 90}),
+    ],
+)
+async def test_either_cutoff_preserves_other_fresh_app_threshold(
+    cutoffs, field, value, fresh, expected
+):
     _, api, manager = cutoffs
     api.async_cutoff_settings.side_effect = [fresh, expected]
     await manager.async_set_cutoff(field, value)
@@ -92,7 +118,9 @@ async def test_readback_must_confirm_both_and_never_repeats_write(cutoffs, actua
 
 
 @pytest.mark.parametrize("change", ["permission", "unload", "target"])
-async def test_permission_unload_and_changed_controller_block_preflight(cutoffs, change):
+async def test_permission_unload_and_changed_controller_block_preflight(
+    cutoffs, change
+):
     coordinator, api, manager = cutoffs
 
     async def fresh(target):
@@ -131,7 +159,9 @@ async def test_simultaneous_changes_serialize_fresh_pairs(cutoffs):
 
     api.async_cutoff_settings.side_effect = read
     api.async_write_cutoff_settings.side_effect = write
-    await asyncio.gather(manager.async_set_cutoff("sl", 20), manager.async_set_cutoff("sh", 90))
+    await asyncio.gather(
+        manager.async_set_cutoff("sl", 20), manager.async_set_cutoff("sh", 90)
+    )
     assert state == {"sl": 20, "sh": 90}
 
 
@@ -143,7 +173,9 @@ async def test_cutoff_permission_cannot_enable_heating_or_lighting(cutoffs):
     api.async_write_heating_settings.assert_not_awaited()
 
 
-@pytest.mark.parametrize("value", [True, -1, 101, "80", 80.5, float("inf"), float("nan")])
+@pytest.mark.parametrize(
+    "value", [True, -1, 101, "80", 80.5, float("inf"), float("nan")]
+)
 async def test_invalid_entity_values_never_reach_cloud(cutoffs, value):
     coordinator, api, _ = cutoffs
     entity = HoymilesBatteryCutoffNumber(coordinator, ENTRY, "sh")
@@ -152,7 +184,9 @@ async def test_invalid_entity_values_never_reach_cloud(cutoffs, value):
     api.async_cutoff_settings.assert_not_awaited()
 
 
-async def test_entities_have_separate_ids_limits_permission_and_safe_diagnostics(cutoffs, hass):
+async def test_entities_have_separate_ids_limits_permission_and_safe_diagnostics(
+    cutoffs, hass
+):
     coordinator, _, manager = cutoffs
     entry = SimpleNamespace(**vars(ENTRY), runtime_data=coordinator)
     entities = []
@@ -178,14 +212,20 @@ async def test_exact_mobile_station_transport_with_device_addressing(write):
     api = HoymilesHomeClient(AsyncMock(), "test@example.com", "synthetic")
     api.async_ensure_login = AsyncMock()
     api._json = AsyncMock(return_value={"status": 0, "data": "job"})
-    api._async_poll_station_setting_job = AsyncMock(return_value={"code": 0, "data": json.dumps({"sl": 20, "sh": 90})})
+    api._async_poll_station_setting_job = AsyncMock(
+        return_value={"code": 0, "data": json.dumps({"sl": 20, "sh": 90})}
+    )
     if write:
         await api.async_write_cutoff_settings(TARGET, {"sl": 20, "sh": 90})
     else:
         assert await api.async_cutoff_settings(TARGET) == {"sl": 20, "sh": 90}
     url, payload = api._json.await_args.args
     assert url.endswith("/station_ctl/" + ("write_c" if write else "read_c"))
-    assert payload == {"action": 1537, **TARGET, "data": {"sl": 20, "sh": 90} if write else {}}
+    assert payload == {
+        "action": 1537,
+        **TARGET,
+        "data": {"sl": 20, "sh": 90} if write else {},
+    }
     assert "sid" not in payload["data"]
     api._async_poll_station_setting_job.assert_awaited_once_with("job")
 

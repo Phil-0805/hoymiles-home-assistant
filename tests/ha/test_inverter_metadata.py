@@ -7,7 +7,11 @@ import pytest
 
 from custom_components.hoymiles_home.const import DOMAIN
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
-from custom_components.hoymiles_home.inverter import inverter_model, inverter_ports, standalone_hms_target
+from custom_components.hoymiles_home.inverter import (
+    inverter_model,
+    inverter_ports,
+    standalone_hms_target,
+)
 from custom_components.hoymiles_home.sensor import (
     HoymilesModuleSensor,
     MODULE_SENSORS,
@@ -32,7 +36,11 @@ from custom_components.hoymiles_home.sensor import (
         ({"model": "HMT-9999-6T"}, "Hoymiles microinverter", [1, 2, 3, 4]),
         ({}, "Hoymiles microinverter", [1, 2, 3, 4]),
         ({"model": 2000, "name": "My plant"}, "Hoymiles microinverter", [1, 2, 3, 4]),
-        ({"sn": "HMS-1000-2WB", "model": False}, "Hoymiles microinverter", [1, 2, 3, 4]),
+        (
+            {"sn": "HMS-1000-2WB", "model": False},
+            "Hoymiles microinverter",
+            [1, 2, 3, 4],
+        ),
         ({"model": "HMS-1000-2WB-extra"}, "HMS-1000-2WB", [1, 2]),
     ],
 )
@@ -50,7 +58,9 @@ async def test_two_input_entities_preserve_identifiers(hass):
     entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
-    modules = [entity for entity in entities if isinstance(entity, HoymilesModuleSensor)]
+    modules = [
+        entity for entity in entities if isinstance(entity, HoymilesModuleSensor)
+    ]
     assert len(modules) == 6
     assert {entity.unique_id for entity in modules} == {
         f"existing_entry_99_pv{port}_{key}"
@@ -58,16 +68,26 @@ async def test_two_input_entities_preserve_identifiers(hass):
         for key, *_ in MODULE_SENSORS
     }
     assert all(entity.device_info["model"] == "HMS-1000-2WB" for entity in modules)
-    assert all(entity.device_info["identifiers"] == {(DOMAIN, "inverter_99")} for entity in modules)
+    assert all(
+        entity.device_info["identifiers"] == {(DOMAIN, "inverter_99")}
+        for entity in modules
+    )
     coordinator.data = {"modules": {99: {1: {"MODULE_POWER": 123.4}}}}
-    assert next(entity for entity in modules if entity.unique_id.endswith("pv1_power")).native_value == 123.4
+    assert (
+        next(
+            entity for entity in modules if entity.unique_id.endswith("pv1_power")
+        ).native_value
+        == 123.4
+    )
 
 
 async def test_unknown_model_does_not_claim_2000w(hass):
     coordinator = HoymilesHomeCoordinator(hass, AsyncMock(), 123)
     entry = SimpleNamespace(entry_id="existing_entry", data={"station_id": 123})
     key, quota, unit, device_class = MODULE_SENSORS[0]
-    entity = HoymilesModuleSensor(coordinator, entry, {"id": 99}, 1, key, quota, unit, device_class)
+    entity = HoymilesModuleSensor(
+        coordinator, entry, {"id": 99}, 1, key, quota, unit, device_class
+    )
     assert entity.device_info["model"] == "Hoymiles microinverter"
 
 
@@ -78,27 +98,47 @@ async def test_six_input_hmt_adds_ports_without_changing_existing_ids(hass):
     entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
-    modules = [entity for entity in entities if isinstance(entity, HoymilesModuleSensor)]
+    modules = [
+        entity for entity in entities if isinstance(entity, HoymilesModuleSensor)
+    ]
     assert len(modules) == 18
     assert {entity.unique_id for entity in modules} == {
         f"existing_entry_99_pv{port}_{key}"
-        for port in range(1, 7) for key, *_ in MODULE_SENSORS
+        for port in range(1, 7)
+        for key, *_ in MODULE_SENSORS
     }
     assert all(entity.device_info["model"] == "HMT-2250-6T" for entity in modules)
-    assert all(entity.device_info["identifiers"] == {(DOMAIN, "inverter_99")} for entity in modules)
-    coordinator.data = {"modules": {99: {5: {"MODULE_POWER": 55}, 6: {"MODULE_POWER": 66}}}}
-    assert next(e for e in modules if e.unique_id.endswith("pv5_power")).native_value == 55
-    assert next(e for e in modules if e.unique_id.endswith("pv6_power")).native_value == 66
+    assert all(
+        entity.device_info["identifiers"] == {(DOMAIN, "inverter_99")}
+        for entity in modules
+    )
+    coordinator.data = {
+        "modules": {99: {5: {"MODULE_POWER": 55}, 6: {"MODULE_POWER": 66}}}
+    }
+    assert (
+        next(e for e in modules if e.unique_id.endswith("pv5_power")).native_value == 55
+    )
+    assert (
+        next(e for e in modules if e.unique_id.endswith("pv6_power")).native_value == 66
+    )
 
 
 @pytest.mark.parametrize("model", ["HMT-1800-6T", "HMT-2250-6T"])
 def test_hmt_monitoring_does_not_enable_hms_standalone_controls(model):
     node = {"id": 99, "type": 3, "sn": "synthetic", "model_no": model}
     assert standalone_hms_target([node]) is None
-    assert standalone_hms_target(
-        [{"id": 99, "type": 3, "sn": "synthetic"}],
-        [{**node, "_model_discovery": {"source": "web_tree", "result": "identified"}}],
-    ) is None
+    assert (
+        standalone_hms_target(
+            [{"id": 99, "type": 3, "sn": "synthetic"}],
+            [
+                {
+                    **node,
+                    "_model_discovery": {"source": "web_tree", "result": "identified"},
+                }
+            ],
+        )
+        is None
+    )
 
 
 async def test_chart_polling_uses_each_inverters_physical_inputs(hass):
@@ -119,8 +159,18 @@ async def test_chart_polling_uses_each_inverters_physical_inputs(hass):
         await hass.async_block_till_done()
     calls = client.async_module_values.await_args_list
     assert [(call.args[1], call.args[2]) for call in calls] == [
-        (99, 1), (99, 2), (100, 1), (100, 2), (100, 3), (100, 4),
-        (101, 1), (101, 2), (101, 3), (101, 4), (101, 5), (101, 6),
+        (99, 1),
+        (99, 2),
+        (100, 1),
+        (100, 2),
+        (100, 3),
+        (100, 4),
+        (101, 1),
+        (101, 2),
+        (101, 3),
+        (101, 4),
+        (101, 5),
+        (101, 6),
     ]
     assert set(data["modules"][99]) == {1, 2}
     assert set(data["modules"][101]) == {1, 2, 3, 4, 5, 6}

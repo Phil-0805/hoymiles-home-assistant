@@ -10,7 +10,10 @@ import pytest
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.config_entries import current_entry, ConfigEntryState
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.translation import async_get_translations, async_translate_state
+from homeassistant.helpers.translation import (
+    async_get_translations,
+    async_translate_state,
+)
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -18,10 +21,22 @@ from custom_components.hoymiles_home import async_setup_entry as real_setup_entr
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.binary_sensor import HoymilesConnectedSensor
 from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
-from custom_components.hoymiles_home.const import DOMAIN, STATION_INTERVAL, LIVE_MIN_INTERVAL
+from custom_components.hoymiles_home.const import (
+    DOMAIN,
+    STATION_INTERVAL,
+    LIVE_MIN_INTERVAL,
+)
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
-from custom_components.hoymiles_home.errors import HoymilesAuthError, HoymilesConnectionError, HoymilesRateLimitError
-from custom_components.hoymiles_home.sensor import HoymilesStationSensor, STATION_SENSORS, LIVE_SENSOR_KEYS
+from custom_components.hoymiles_home.errors import (
+    HoymilesAuthError,
+    HoymilesConnectionError,
+    HoymilesRateLimitError,
+)
+from custom_components.hoymiles_home.sensor import (
+    HoymilesStationSensor,
+    STATION_SENSORS,
+    LIVE_SENSOR_KEYS,
+)
 
 TREE = [{"id": 99, "type": 3, "model_no": "HMS-2000-4WB"}]
 SAMPLE = {"con": 1, "power": {"pv": 42, "bat": 100, "load": 200}, "brs": 2}
@@ -30,8 +45,14 @@ MISSING = {"status": 0, "data": {"uri": ""}}
 
 @pytest.fixture(autouse=True)
 def setup_entry(hass):
-    entry = MockConfigEntry(domain=DOMAIN, data={
-        "username": "synthetic@example.invalid", "password": "synthetic", "station_id": 123})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "username": "synthetic@example.invalid",
+            "password": "synthetic",
+            "station_id": 123,
+        },
+    )
     entry.add_to_hass(hass)
     entry._async_set_state(hass, ConfigEntryState.SETUP_IN_PROGRESS, None)
     token = current_entry.set(entry)
@@ -40,14 +61,18 @@ def setup_entry(hass):
 
 
 def client(profile="home"):
-    api = HoymilesHomeClient(MagicMock(), "synthetic@example.invalid", "synthetic", profile=profile)
+    api = HoymilesHomeClient(
+        MagicMock(), "synthetic@example.invalid", "synthetic", profile=profile
+    )
     api._token = "synthetic"
     api._token_expires = datetime.now(UTC) + timedelta(hours=1)
     api._json = AsyncMock(return_value=MISSING)
     api.async_list_stations = AsyncMock(return_value=[{"sid": 123}])
     api.async_device_tree = AsyncMock(return_value=TREE)
     api.async_enrich_inverters = AsyncMock(return_value=TREE)
-    api.async_station_realtime = AsyncMock(return_value={"today_eq": 1000, "total_eq": 5000, "pv_power": 99})
+    api.async_station_realtime = AsyncMock(
+        return_value={"today_eq": 1000, "total_eq": 5000, "pv_power": 99}
+    )
     api.async_module_values = AsyncMock(return_value={})
     api.async_battery_settings = AsyncMock(return_value={"readable": False})
     return api
@@ -72,7 +97,11 @@ async def test_first_refresh_loads_validated_station_without_live_uri(hass, prof
         entry = SimpleNamespace(entry_id="entry", data={"station_id": 123})
         for description in STATION_SENSORS:
             entity = HoymilesStationSensor(coordinator, entry, description)
-            if description.key in LIVE_SENSOR_KEYS | {"load_energy_today", "battery_charge_energy_today", "battery_discharge_energy_today"}:
+            if description.key in LIVE_SENSOR_KEYS | {
+                "load_energy_today",
+                "battery_charge_energy_today",
+                "battery_discharge_energy_today",
+            }:
                 assert not entity.available, description.key
             elif description.key == "today_energy":
                 assert entity.available
@@ -84,11 +113,17 @@ async def test_first_refresh_loads_validated_station_without_live_uri(hass, prof
         await coordinator.async_shutdown()
 
 
-async def test_real_entry_setup_forwards_platforms_after_partial_first_refresh(hass, setup_entry):
+async def test_real_entry_setup_forwards_platforms_after_partial_first_refresh(
+    hass, setup_entry
+):
     api = client()
     entry = setup_entry
-    with (patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api),
-          patch.object(hass.config_entries, "async_forward_entry_setups", new=AsyncMock()) as forward):
+    with (
+        patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api),
+        patch.object(
+            hass.config_entries, "async_forward_entry_setups", new=AsyncMock()
+        ) as forward,
+    ):
         assert await real_setup_entry(hass, entry)
         forward.assert_awaited_once()
     coordinator = entry.runtime_data
@@ -97,14 +132,18 @@ async def test_real_entry_setup_forwards_platforms_after_partial_first_refresh(h
     await coordinator.async_shutdown()
 
 
-async def test_heating_binary_sensor_appears_with_live_status_and_tracks_availability(hass, setup_entry):
+async def test_heating_binary_sensor_appears_with_live_status_and_tracks_availability(
+    hass, setup_entry
+):
     api = client()
     api.async_live = AsyncMock(return_value=SAMPLE)
     api.async_battery_temperatures = AsyncMock(return_value=[])
     entry = setup_entry
     entry._async_set_state(hass, ConfigEntryState.NOT_LOADED, None)
     with (
-        patch("custom_components.hoymiles_home.async_setup_entry", new=real_setup_entry),
+        patch(
+            "custom_components.hoymiles_home.async_setup_entry", new=real_setup_entry
+        ),
         patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
@@ -113,20 +152,33 @@ async def test_heating_binary_sensor_appears_with_live_status_and_tracks_availab
     unique_id = f"{entry.entry_id}_battery_heating"
     try:
         assert registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id) is None
-        coordinator.async_set_updated_data({**coordinator.data, "live": {**SAMPLE, "bhs": 1}})
+        coordinator.async_set_updated_data(
+            {**coordinator.data, "live": {**SAMPLE, "bhs": 1}}
+        )
         await hass.async_block_till_done()
         entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
         assert entity_id is not None
         assert hass.states.get(entity_id).state == "on"
         heating = registry.async_get(entity_id)
         assert heating is not None
-        for language, labels in (("de", ("Heizt", "Inaktiv")), ("en", ("Heating", "Inactive"))):
+        for language, labels in (
+            ("de", ("Heizt", "Inaktiv")),
+            ("en", ("Heating", "Inactive")),
+        ):
             hass.config.language = language
             await async_get_translations(hass, language, "entity", {DOMAIN})
             for state, label in zip(("on", "off"), labels, strict=True):
-                assert async_translate_state(
-                    hass, state, heating.domain, heating.platform, heating.translation_key, "heat",
-                ) == label
+                assert (
+                    async_translate_state(
+                        hass,
+                        state,
+                        heating.domain,
+                        heating.platform,
+                        heating.translation_key,
+                        "heat",
+                    )
+                    == label
+                )
         for live, available, expected in (
             ({**SAMPLE, "bhs": "0"}, True, "off"),
             ({**SAMPLE, "bhs": True}, True, "unavailable"),
@@ -136,13 +188,17 @@ async def test_heating_binary_sensor_appears_with_live_status_and_tracks_availab
             (SAMPLE, True, "unavailable"),
             ({**SAMPLE, "bhs": "1"}, True, "on"),
         ):
-            coordinator.async_set_updated_data({**coordinator.data, "live": live, "live_available": available})
+            coordinator.async_set_updated_data(
+                {**coordinator.data, "live": live, "live_available": available}
+            )
             assert hass.states.get(entity_id).state == expected
     finally:
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-@pytest.mark.parametrize("stations", [[], None, {}, [{"sid": 456}], [{"sid": True}], [{"sid": "123"}]])
+@pytest.mark.parametrize(
+    "stations", [[], None, {}, [{"sid": 456}], [{"sid": True}], [{"sid": "123"}]]
+)
 async def test_partial_setup_requires_exact_account_station_access(hass, stations):
     api = client()
     api.async_list_stations.return_value = stations
@@ -157,11 +213,16 @@ async def test_partial_setup_requires_exact_account_station_access(hass, station
 
 
 @pytest.mark.parametrize("phase", ["live", "validation", "tree", "totals"])
-@pytest.mark.parametrize("error,expected", [
-    (HoymilesAuthError("authentication"), ConfigEntryAuthFailed),
-    (HoymilesRateLimitError("rate", 300), UpdateFailed),
-])
-async def test_auth_and_rate_failures_never_become_partial_success(hass, phase, error, expected):
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (HoymilesAuthError("authentication"), ConfigEntryAuthFailed),
+        (HoymilesRateLimitError("rate", 300), UpdateFailed),
+    ],
+)
+async def test_auth_and_rate_failures_never_become_partial_success(
+    hass, phase, error, expected
+):
     api = client()
     if phase == "live":
         api.async_live = AsyncMock(side_effect=error)
@@ -183,10 +244,15 @@ async def test_auth_and_rate_failures_never_become_partial_success(hass, phase, 
         await coordinator.async_shutdown()
 
 
-@pytest.mark.parametrize("error", [HoymilesConnectionError("missing_uri"),
-    CloudDiagnosticError("invalid_live_data", "invalid"),
-    CloudDiagnosticError("untrusted_uri", "blocked"),
-    CloudDiagnosticError("http_error", "HTTP failure")])
+@pytest.mark.parametrize(
+    "error",
+    [
+        HoymilesConnectionError("missing_uri"),
+        CloudDiagnosticError("invalid_live_data", "invalid"),
+        CloudDiagnosticError("untrusted_uri", "blocked"),
+        CloudDiagnosticError("http_error", "HTTP failure"),
+    ],
+)
 async def test_only_typed_missing_uri_allows_partial_setup(hass, error):
     api = client()
     api.async_live = AsyncMock(side_effect=error)
@@ -200,7 +266,9 @@ async def test_only_typed_missing_uri_allows_partial_setup(hass, error):
         await coordinator.async_shutdown()
 
 
-async def test_missing_uri_retry_is_bounded_then_live_recovers_automatically(hass, freezer, caplog):
+async def test_missing_uri_retry_is_bounded_then_live_recovers_automatically(
+    hass, freezer, caplog
+):
     caplog.set_level(logging.INFO, logger="custom_components.hoymiles_home")
     freezer.move_to("2026-11-11 10:00:00+00:00")
     api = client()
@@ -218,7 +286,8 @@ async def test_missing_uri_retry_is_bounded_then_live_recovers_automatically(has
         api.async_list_stations.assert_awaited_once()
         api._json.side_effect = [
             {"status": 0, "data": {"uri": "https://neapi.hoymiles.com/synthetic-live"}},
-            {"status": 0, "data": SAMPLE}]
+            {"status": 0, "data": SAMPLE},
+        ]
         freezer.move_to("2026-11-11 10:02:02+00:00")
         await coordinator.async_refresh()
         assert coordinator.last_update_success
@@ -235,18 +304,24 @@ async def test_missing_uri_retry_is_bounded_then_live_recovers_automatically(has
         await coordinator.async_shutdown()
 
 
-async def test_unavailable_live_measurements_are_logged_until_a_connected_sample(hass, caplog):
+async def test_unavailable_live_measurements_are_logged_until_a_connected_sample(
+    hass, caplog
+):
     caplog.set_level(logging.INFO, logger="custom_components.hoymiles_home")
     api = client()
-    api.async_live = AsyncMock(side_effect=[SAMPLE, {"con": 0}, {"con": 0},
-                                           SAMPLE, SAMPLE, {"con": 0}])
+    api.async_live = AsyncMock(
+        side_effect=[SAMPLE, {"con": 0}, {"con": 0}, SAMPLE, SAMPLE, {"con": 0}]
+    )
     coordinator = HoymilesHomeCoordinator(hass, api, 123)
     try:
         for _ in range(6):
             await coordinator.async_refresh()
             assert coordinator.last_update_success
-        assert [record.getMessage() for record in caplog.records
-                if record.name.endswith(".coordinator")] == [
+        assert [
+            record.getMessage()
+            for record in caplog.records
+            if record.name.endswith(".coordinator")
+        ] == [
             "Hoymiles live measurements became unavailable",
             "Hoymiles live measurements recovered",
             "Hoymiles live measurements became unavailable",
@@ -255,7 +330,9 @@ async def test_unavailable_live_measurements_are_logged_until_a_connected_sample
         await coordinator.async_shutdown()
 
 
-async def test_lost_uri_discards_old_live_values_and_breaks_energy_integration(hass, freezer):
+async def test_lost_uri_discards_old_live_values_and_breaks_energy_integration(
+    hass, freezer
+):
     freezer.move_to("2026-11-11 10:00:00+00:00")
     api = client()
     api.async_live = AsyncMock(return_value=SAMPLE)
@@ -276,13 +353,19 @@ async def test_lost_uri_discards_old_live_values_and_breaks_energy_integration(h
         assert coordinator.data["battery_energy"]["consumption_wh"] == 0
         freezer.move_to("2026-11-11 10:01:41+00:00")
         await coordinator.async_refresh()
-        assert coordinator.data["battery_energy"]["discharge_wh"] == pytest.approx(0.833, abs=0.001)
-        assert coordinator.data["battery_energy"]["consumption_wh"] == pytest.approx(1.667, abs=0.001)
+        assert coordinator.data["battery_energy"]["discharge_wh"] == pytest.approx(
+            0.833, abs=0.001
+        )
+        assert coordinator.data["battery_energy"]["consumption_wh"] == pytest.approx(
+            1.667, abs=0.001
+        )
     finally:
         await coordinator.async_shutdown()
 
 
-async def test_partial_station_totals_expire_on_failed_independent_refresh(hass, freezer):
+async def test_partial_station_totals_expire_on_failed_independent_refresh(
+    hass, freezer
+):
     freezer.move_to("2026-11-11 10:00:00+00:00")
     api = client()
     coordinator = HoymilesHomeCoordinator(hass, api, 123)

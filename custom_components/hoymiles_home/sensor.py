@@ -34,35 +34,71 @@ from homeassistant.helpers.restore_state import RestoreEntity, RestoredExtraData
 
 from .battery import BATTERY_MODE_STATES, battery_settings_attributes
 from .entity import HoymilesEntity, station_device_info
-from .const import CONF_STATION_ID, DOMAIN, CONF_HISTORY_INTERVAL, HISTORY_INTERVALS, HISTORY_FLUSH_SIGNAL
+from .const import (
+    CONF_STATION_ID,
+    DOMAIN,
+    CONF_HISTORY_INTERVAL,
+    HISTORY_INTERVALS,
+    HISTORY_FLUSH_SIGNAL,
+)
 from .coordinator import HoymilesConfigEntry
 from .energy import split_battery_power
 from .inverter import inverter_model, inverter_ports
 from .telemetry import (
-    battery_activity, live_connected, live_power, number as _number, pv_power_details, status_codes,
+    battery_activity,
+    live_connected,
+    live_power,
+    number as _number,
+    pv_power_details,
+    status_codes,
 )
 
 # The coordinator refreshes measurements once for all entities.
 PARALLEL_UPDATES = 0
 
 LIVE_SENSOR_KEYS = {
-    "pv_power", "load_power", "grid_power", "battery_power",
-    "battery_charge_power", "battery_discharge_power", "battery_soc",
-    "battery_activity", "ems", "brs", "chs", "bhs",
+    "pv_power",
+    "load_power",
+    "grid_power",
+    "battery_power",
+    "battery_charge_power",
+    "battery_discharge_power",
+    "battery_soc",
+    "battery_activity",
+    "ems",
+    "brs",
+    "chs",
+    "bhs",
 }
 ENDUSER_SENSOR_KEYS = {
-    "pv_power", "grid_power", "load_power", "battery_power", "battery_soc",
-    "battery_charge_power", "battery_discharge_power", "battery_activity",
-    "load_energy_today", "battery_charge_energy_today", "battery_discharge_energy_today",
-    "today_energy", "month_energy", "year_energy", "total_energy",
+    "pv_power",
+    "grid_power",
+    "load_power",
+    "battery_power",
+    "battery_soc",
+    "battery_charge_power",
+    "battery_discharge_power",
+    "battery_activity",
+    "load_energy_today",
+    "battery_charge_energy_today",
+    "battery_discharge_energy_today",
+    "today_energy",
+    "month_energy",
+    "year_energy",
+    "total_energy",
 }
 BATTERY_ENERGY_KEYS = {
-    "battery_charge_energy_today", "battery_discharge_energy_today",
+    "battery_charge_energy_today",
+    "battery_discharge_energy_today",
 }
 HISTORY_ENERGY_KEYS = BATTERY_ENERGY_KEYS | {"load_energy_today"}
 HISTORY_SENSOR_KEYS = HISTORY_ENERGY_KEYS | {
-    "pv_power", "load_power", "grid_power", "battery_power",
-    "battery_charge_power", "battery_discharge_power",
+    "pv_power",
+    "load_power",
+    "grid_power",
+    "battery_power",
+    "battery_charge_power",
+    "battery_discharge_power",
 }
 
 
@@ -83,16 +119,22 @@ def _pv_power(data: dict[str, Any]) -> float | int | None:
 
 
 def _pv_attributes(data: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in pv_power_details(data).items() if key != "value"}
+    return {
+        key: value for key, value in pv_power_details(data).items() if key != "value"
+    }
 
 
 def _status_attributes(data: dict[str, Any]) -> dict[str, Any]:
     if data.get("live", {}).get("_enduser_schema") == "es":
-        return {"direction_mapping": "Enduser flow: battery inflow=charging, outflow=discharging"}
-    return {"raw_codes": status_codes(data.get("live", {})),
-            "direction_mapping": "brs: 0=idle, 1=charging, 2=discharging",
-            "mapping_verified_on": "HMS-2000-4WB, HiBattery 4020-X",
-            "other_status_meanings": "unverified"}
+        return {
+            "direction_mapping": "Enduser flow: battery inflow=charging, outflow=discharging"
+        }
+    return {
+        "raw_codes": status_codes(data.get("live", {})),
+        "direction_mapping": "brs: 0=idle, 1=charging, 2=discharging",
+        "mapping_verified_on": "HMS-2000-4WB, HiBattery 4020-X",
+        "other_status_meanings": "unverified",
+    }
 
 
 def _battery_charge_power(data: dict[str, Any]) -> float | int | None:
@@ -232,7 +274,9 @@ STATION_SENSORS = (
         device_class=SensorDeviceClass.ENUM,
         options=list(BATTERY_MODE_STATES.values()),
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda data: BATTERY_MODE_STATES.get(data.get("battery_settings", {}).get("mode")),
+        value_fn=lambda data: BATTERY_MODE_STATES.get(
+            data.get("battery_settings", {}).get("mode")
+        ),
         attributes_fn=_battery_settings_attributes,
     ),
     HoymilesDescription(
@@ -329,7 +373,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up sensor entities."""
     coordinator = entry.runtime_data
-    enduser = getattr(getattr(coordinator, "client", None), "profile", "home") == "enduser"
+    enduser = (
+        getattr(getattr(coordinator, "client", None), "profile", "home") == "enduser"
+    )
     entities: list[SensorEntity] = [
         HoymilesStationSensor(coordinator, entry, description)
         for description in STATION_SENSORS
@@ -337,10 +383,13 @@ async def async_setup_entry(
     ]
     history_option = getattr(entry, "options", {}).get(CONF_HISTORY_INTERVAL, "off")
     if isinstance(history_option, str) and history_option in HISTORY_INTERVALS[1:]:
-        entities.extend([
-            HoymilesHistorySensor(source, entry, int(history_option))
-            for source in entities if source.entity_description.key in HISTORY_SENSOR_KEYS
-        ])
+        entities.extend(
+            [
+                HoymilesHistorySensor(source, entry, int(history_option))
+                for source in entities
+                if source.entity_description.key in HISTORY_SENSOR_KEYS
+            ]
+        )
     for inverter in coordinator.inverters:
         if enduser:
             continue  # No evidenced Enduser module-chart implementation yet.
@@ -360,13 +409,19 @@ async def async_setup_entry(
                 )
         if coordinator.inverter_details:
             for key, unit, device_class in (
-                ("temperature", UnitOfTemperature.CELSIUS, SensorDeviceClass.TEMPERATURE),
+                (
+                    "temperature",
+                    UnitOfTemperature.CELSIUS,
+                    SensorDeviceClass.TEMPERATURE,
+                ),
                 ("frequency", UnitOfFrequency.HERTZ, SensorDeviceClass.FREQUENCY),
                 ("voltage", UnitOfElectricPotential.VOLT, SensorDeviceClass.VOLTAGE),
             ):
-                entities.append(HoymilesInverterDetailSensor(
-                    coordinator, entry, inverter, key, unit, device_class
-                ))
+                entities.append(
+                    HoymilesInverterDetailSensor(
+                        coordinator, entry, inverter, key, unit, device_class
+                    )
+                )
     async_add_entities(entities)
     if coordinator.battery_telemetry.enabled:
         known_batteries = set()
@@ -376,7 +431,11 @@ async def async_setup_entry(
             for serial, record in coordinator.battery_telemetry.values.items():
                 if serial not in known_batteries:
                     known_batteries.add(serial)
-                    new.append(HoymilesBatteryTemperatureSensor(coordinator, entry, serial, record["parent"]))
+                    new.append(
+                        HoymilesBatteryTemperatureSensor(
+                            coordinator, entry, serial, record["parent"]
+                        )
+                    )
             if new:
                 async_add_entities(new)
 
@@ -386,7 +445,6 @@ async def async_setup_entry(
 
 class HoymilesStationSensor(HoymilesEntity, SensorEntity):
     """A station-level sensor."""
-
 
     def __init__(self, coordinator, entry, description: HoymilesDescription) -> None:
         super().__init__(coordinator)
@@ -400,20 +458,37 @@ class HoymilesStationSensor(HoymilesEntity, SensorEntity):
         data = self.coordinator.data or {}
         key = self.entity_description.key
         live = data.get("live", {})
-        if key in LIVE_SENSOR_KEYS | HISTORY_ENERGY_KEYS and data.get("live_available", True) is not True:
+        if (
+            key in LIVE_SENSOR_KEYS | HISTORY_ENERGY_KEYS
+            and data.get("live_available", True) is not True
+        ):
             return False
-        if getattr(getattr(self.coordinator, "client", None), "profile", "home") == "enduser":
+        if (
+            getattr(getattr(self.coordinator, "client", None), "profile", "home")
+            == "enduser"
+        ):
             if self.native_value is None:
                 return False
-            if key == "load_energy_today" and _number(live_power(data).get("load")) is None:
+            if (
+                key == "load_energy_today"
+                and _number(live_power(data).get("load")) is None
+            ):
                 return False
             if key in BATTERY_ENERGY_KEYS:
                 # The daily total survives an individual missing power sample.
                 # An initialized zero alone is not evidence of battery telemetry.
                 energy = data.get("battery_energy", {})
-                today = datetime.now(UTC).astimezone(self.coordinator.station_timezone).date().isoformat()
-                if (not live_connected(live) or energy.get("date") != today
-                        or energy.get("enduser_battery_sampled") is not True):
+                today = (
+                    datetime.now(UTC)
+                    .astimezone(self.coordinator.station_timezone)
+                    .date()
+                    .isoformat()
+                )
+                if (
+                    not live_connected(live)
+                    or energy.get("date") != today
+                    or energy.get("enduser_battery_sampled") is not True
+                ):
                     return False
         if key in {"today_energy", "month_energy", "year_energy", "total_energy"}:
             if not self.coordinator.station_is_fresh(key):
@@ -438,15 +513,18 @@ class HoymilesStationSensor(HoymilesEntity, SensorEntity):
 class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
     """Publish snapshots locally; the original entity and cloud stay responsive."""
 
-
-    def __init__(self, source: HoymilesStationSensor, entry: HoymilesConfigEntry, interval: int) -> None:
+    def __init__(
+        self, source: HoymilesStationSensor, entry: HoymilesConfigEntry, interval: int
+    ) -> None:
         super().__init__(source.coordinator)
         self._source = source
         self._interval = interval
         self._energy = source.entity_description.key in HISTORY_ENERGY_KEYS
         key = source.entity_description.key + "_history"
         self.entity_description = replace(
-            source.entity_description, key=key, translation_key=key,
+            source.entity_description,
+            key=key,
+            translation_key=key,
             state_class=SensorStateClass.TOTAL if self._energy else source.state_class,
         )
         self._attr_unique_id = f"{entry.entry_id}_{key}"
@@ -472,8 +550,11 @@ class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
     @property
     def last_reset(self) -> datetime | None:
         if self._energy and self._cycle is not None:
-            return datetime.fromisoformat(self._cycle).replace(
-                tzinfo=self.coordinator.station_timezone).astimezone(UTC)
+            return (
+                datetime.fromisoformat(self._cycle)
+                .replace(tzinfo=self.coordinator.station_timezone)
+                .astimezone(UTC)
+            )
         return None
 
     @property
@@ -482,16 +563,32 @@ class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         # Restore only a monotonicity guard, never display a restored measurement.
-        if self._energy and (extra := await self.async_get_last_extra_data()) is not None:
+        if (
+            self._energy
+            and (extra := await self.async_get_last_extra_data()) is not None
+        ):
             stored = extra.as_dict()
-            today = datetime.now(UTC).astimezone(self.coordinator.station_timezone).date().isoformat()
+            today = (
+                datetime.now(UTC)
+                .astimezone(self.coordinator.station_timezone)
+                .date()
+                .isoformat()
+            )
             value = _number(stored.get("value")) if isinstance(stored, dict) else None
             if value is not None and value >= 0 and stored.get("cycle") == today:
                 self._minimum, self._minimum_cycle = value, today
         await super().async_added_to_hass()
         if self._energy:
-            self.async_on_remove(async_dispatcher_connect(self.hass, self._flush_signal, self._flush_energy))
-            self.async_on_remove(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._flush_energy))
+            self.async_on_remove(
+                async_dispatcher_connect(
+                    self.hass, self._flush_signal, self._flush_energy
+                )
+            )
+            self.async_on_remove(
+                self.hass.bus.async_listen_once(
+                    EVENT_HOMEASSISTANT_STOP, self._flush_energy
+                )
+            )
             self._schedule_boundary()
             self.async_on_remove(self._cancel_boundary_timer)
         self._handle_coordinator_update()
@@ -507,12 +604,18 @@ class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
         # Flush an observed tail even if no live event arrives just before midnight.
         # This is a local publication timer, never a cloud refresh.
         now = datetime.now(UTC).astimezone(self.coordinator.station_timezone)
-        midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo)
+        midnight = datetime.combine(
+            now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo
+        )
         when = midnight.astimezone(UTC) - timedelta(seconds=self._interval)
         if when <= now.astimezone(UTC):
-            midnight = datetime.combine(now.date() + timedelta(days=2), datetime.min.time(), now.tzinfo)
+            midnight = datetime.combine(
+                now.date() + timedelta(days=2), datetime.min.time(), now.tzinfo
+            )
             when = midnight.astimezone(UTC) - timedelta(seconds=self._interval)
-        self._cancel_boundary = async_track_point_in_utc_time(self.hass, self._boundary_reached, when)
+        self._cancel_boundary = async_track_point_in_utc_time(
+            self.hass, self._boundary_reached, when
+        )
 
     @callback
     def _boundary_reached(self, _) -> None:
@@ -521,7 +624,11 @@ class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
 
     @property
     def extra_restore_state_data(self):
-        return RestoredExtraData({"value": self._minimum, "cycle": self._minimum_cycle}) if self._energy else None
+        return (
+            RestoredExtraData({"value": self._minimum, "cycle": self._minimum_cycle})
+            if self._energy
+            else None
+        )
 
     def _publish(self, value, cycle) -> None:
         self._value, self._cycle = value, cycle
@@ -534,9 +641,18 @@ class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
     def _flush_energy(self, *_) -> None:
         # Publish only an actually observed old counter, never extrapolate it.
         # Do not publish an old-day value with a new-day timestamp.
-        today = datetime.now(UTC).astimezone(self.coordinator.station_timezone).date().isoformat()
-        if (self._energy and self._pending is not None and self._pending[1] == today
-                and self._pending != (self._value, self._cycle)):
+        today = (
+            datetime.now(UTC)
+            .astimezone(self.coordinator.station_timezone)
+            .date()
+            .isoformat()
+        )
+        if (
+            self._energy
+            and self._pending is not None
+            and self._pending[1] == today
+            and self._pending != (self._value, self._cycle)
+        ):
             self._publish(*self._pending)
 
     @callback
@@ -552,8 +668,12 @@ class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
             available = available and value >= 0 and cycle == now.date().isoformat()
             if self._minimum_cycle == cycle and self._minimum is not None:
                 available = available and value is not None and value >= self._minimum
-            midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo)
-            boundary = (midnight.astimezone(UTC) - now.astimezone(UTC)).total_seconds() <= self._interval
+            midnight = datetime.combine(
+                now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo
+            )
+            boundary = (
+                midnight.astimezone(UTC) - now.astimezone(UTC)
+            ).total_seconds() <= self._interval
         if not available:
             if self._history_available:
                 self._flush_energy()
@@ -563,10 +683,15 @@ class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
             return
         self._pending = (value, cycle)
         clock = monotonic()
-        if (not self._history_available or clock >= self._next_sample
-                or cycle != self._cycle or boundary):
+        if (
+            not self._history_available
+            or clock >= self._next_sample
+            or cycle != self._cycle
+            or boundary
+        ):
             self._publish(value, cycle)
             self._next_sample = clock + self._interval
+
 
 class HoymilesModuleSensor(HoymilesEntity, SensorEntity):
     """A PV-input sensor."""
@@ -606,9 +731,13 @@ class HoymilesModuleSensor(HoymilesEntity, SensorEntity):
     def available(self) -> bool:
         return (
             super().available
-            and (live_connected((self.coordinator.data or {}).get("live", {}))
-                 or (self._quota == "MODULE_POWER" and _number(self.native_value) == 0))
-            and self.coordinator.module_is_fresh(self._inverter_id, self._port, self._quota)
+            and (
+                live_connected((self.coordinator.data or {}).get("live", {}))
+                or (self._quota == "MODULE_POWER" and _number(self.native_value) == 0)
+            )
+            and self.coordinator.module_is_fresh(
+                self._inverter_id, self._port, self._quota
+            )
         )
 
     @property
@@ -624,11 +753,23 @@ class HoymilesModuleSensor(HoymilesEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         stamp = self.coordinator.module_polling.module_field_updated.get(
-            (self._inverter_id, self._port, self._quota))
-        return {"sample_time": stamp.isoformat() if stamp is not None else None,
-                "last_valid_value": _number(self.native_value),
-                "sample_status": "unavailable" if stamp is None else
-                "fresh" if self.coordinator.module_is_fresh(self._inverter_id, self._port, self._quota) else "stale"}
+            (self._inverter_id, self._port, self._quota)
+        )
+        return {
+            "sample_time": stamp.isoformat() if stamp is not None else None,
+            "last_valid_value": _number(self.native_value),
+            "sample_status": (
+                "unavailable"
+                if stamp is None
+                else (
+                    "fresh"
+                    if self.coordinator.module_is_fresh(
+                        self._inverter_id, self._port, self._quota
+                    )
+                    else "stale"
+                )
+            ),
+        }
 
 
 class HoymilesInverterDetailSensor(HoymilesEntity, SensorEntity):
@@ -641,12 +782,17 @@ class HoymilesInverterDetailSensor(HoymilesEntity, SensorEntity):
         self._inverter_id, self._key = inverter["id"], key
         self._attr_unique_id = f"{entry.entry_id}_{inverter['id']}_inverter_{key}"
         self._attr_translation_key = f"inverter_{key}"
-        self._attr_suggested_display_precision = {"temperature": 1, "frequency": 2, "voltage": 1}[key]
+        self._attr_suggested_display_precision = {
+            "temperature": 1,
+            "frequency": 2,
+            "voltage": 1,
+        }[key]
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, f"inverter_{inverter['id']}")},
-            manufacturer="Hoymiles", name="Hoymiles microinverter",
+            manufacturer="Hoymiles",
+            name="Hoymiles microinverter",
             model=inverter_model(inverter),
             via_device_id=_station_parent_id(coordinator, entry),
         )
@@ -656,22 +802,43 @@ class HoymilesInverterDetailSensor(HoymilesEntity, SensorEntity):
         return (
             super().available
             and live_connected((self.coordinator.data or {}).get("live", {}))
-            and self.coordinator.module_polling.detail_is_fresh(self._inverter_id, self._key)
+            and self.coordinator.module_polling.detail_is_fresh(
+                self._inverter_id, self._key
+            )
         )
 
     @property
     def native_value(self):
-        return _number((self.coordinator.data or {}).get("inverter_details", {}).get(
-            self._inverter_id, {}
-        ).get(self._key))
+        return _number(
+            (self.coordinator.data or {})
+            .get("inverter_details", {})
+            .get(self._inverter_id, {})
+            .get(self._key)
+        )
 
     @property
     def extra_state_attributes(self):
-        values = (self.coordinator.data or {}).get("inverter_details", {}).get(self._inverter_id, {})
+        values = (
+            (self.coordinator.data or {})
+            .get("inverter_details", {})
+            .get(self._inverter_id, {})
+        )
         stamp = values.get(f"{self._key}_sample_time")
-        return {"sample_time": stamp, "last_valid_value": _number(values.get(self._key)),
-                "sample_status": "unavailable" if stamp is None else
-                "fresh" if self.coordinator.module_polling.detail_is_fresh(self._inverter_id, self._key) else "stale"}
+        return {
+            "sample_time": stamp,
+            "last_valid_value": _number(values.get(self._key)),
+            "sample_status": (
+                "unavailable"
+                if stamp is None
+                else (
+                    "fresh"
+                    if self.coordinator.module_polling.detail_is_fresh(
+                        self._inverter_id, self._key
+                    )
+                    else "stale"
+                )
+            ),
+        }
 
 
 class HoymilesBatteryTemperatureSensor(HoymilesEntity, SensorEntity):
@@ -691,17 +858,24 @@ class HoymilesBatteryTemperatureSensor(HoymilesEntity, SensorEntity):
 
     @property
     def available(self):
-        return (super().available
-                and live_connected((self.coordinator.data or {}).get("live", {}))
-                and self.coordinator.battery_telemetry.is_fresh(self._serial))
+        return (
+            super().available
+            and live_connected((self.coordinator.data or {}).get("live", {}))
+            and self.coordinator.battery_telemetry.is_fresh(self._serial)
+        )
 
     @property
     def native_value(self):
-        return self.coordinator.battery_telemetry.values.get(self._serial, {}).get("temperature")
+        return self.coordinator.battery_telemetry.values.get(self._serial, {}).get(
+            "temperature"
+        )
 
     @property
     def extra_state_attributes(self):
         stamp = self.coordinator.battery_telemetry.updated.get(self._serial)
-        return {"fetched_at": stamp.isoformat() if stamp else None,
-                "source": "battery_device_api", "freshness_basis": "cloud_response",
-                "battery_serial": self._serial}
+        return {
+            "fetched_at": stamp.isoformat() if stamp else None,
+            "source": "battery_device_api",
+            "freshness_basis": "cloud_response",
+            "battery_serial": self._serial,
+        }

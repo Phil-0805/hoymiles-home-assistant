@@ -16,8 +16,16 @@ from custom_components.hoymiles_home.select import HoymilesOffDelaySelect
 from custom_components.hoymiles_home.light import HoymilesIndicatorLight
 
 TARGET = {"dev_sn": "ABCDEF000001", "dtu_sn": "ABCDEF000002"}
-RAW = {"r": 10, "g": 20, "b": 30, "slb": 255, "slot": 65535, "ldb": 128, "sot": 300,
-       "vendor_mode": {"keep": True}}
+RAW = {
+    "r": 10,
+    "g": 20,
+    "b": 30,
+    "slb": 255,
+    "slot": 65535,
+    "ldb": 128,
+    "sot": 300,
+    "vendor_mode": {"keep": True},
+}
 ENTRY = SimpleNamespace(entry_id="entry", data={"station_id": 123})
 
 
@@ -58,31 +66,54 @@ async def test_never_controls_round_trip_and_keep_counterpart(hass):
     api.async_heating_settings.return_value = {"enable": 1}
     api.async_light_display_settings.return_value = deepcopy(RAW)
     coordinator = HoymilesHomeCoordinator(hass, api, 123, device_controls=True)
-    coordinator.device_tree = [{"type": 12, "sn": TARGET["dev_sn"], "dtu_sn": TARGET["dtu_sn"]}]
+    coordinator.device_tree = [
+        {"type": 12, "sn": TARGET["dev_sn"], "dtu_sn": TARGET["dtu_sn"]}
+    ]
     manager = coordinator.device_settings
     try:
         await manager._async_refresh()
         coordinator.last_update_success = True
-        strip = HoymilesOffDelaySelect(coordinator, ENTRY, "strip_off_delay_preset", "slot")
-        display = HoymilesOffDelaySelect(coordinator, ENTRY, "display_off_delay_preset", "sot")
-        number = HoymilesDeviceSettingNumber(coordinator, ENTRY, "strip_off_delay", "slot", 3600, UnitOfTime.SECONDS)
+        strip = HoymilesOffDelaySelect(
+            coordinator, ENTRY, "strip_off_delay_preset", "slot"
+        )
+        display = HoymilesOffDelaySelect(
+            coordinator, ENTRY, "display_off_delay_preset", "sot"
+        )
+        number = HoymilesDeviceSettingNumber(
+            coordinator, ENTRY, "strip_off_delay", "slot", 3600, UnitOfTime.SECONDS
+        )
         assert strip.available and display.available
         assert strip.current_option == "never"
         assert display.current_option == "five_minutes"
         assert not number.available and number.native_value is None
-        assert strip.extra_state_attributes == {"delay_seconds": None, "automatic_off": False}
+        assert strip.extra_state_attributes == {
+            "delay_seconds": None,
+            "automatic_off": False,
+        }
         assert HoymilesIndicatorLight(coordinator, ENTRY).available
-        brightness = HoymilesDeviceSettingNumber(coordinator, ENTRY, "display_brightness", "ldb", 100, "%")
+        brightness = HoymilesDeviceSettingNumber(
+            coordinator, ENTRY, "display_brightness", "ldb", 100, "%"
+        )
         assert brightness.available
-        api.async_light_display_settings.side_effect = [deepcopy(RAW), {**RAW, "sot": 65535}]
-        with patch("custom_components.hoymiles_home.device_settings.READBACK_ATTEMPTS", 1):
+        api.async_light_display_settings.side_effect = [
+            deepcopy(RAW),
+            {**RAW, "sot": 65535},
+        ]
+        with patch(
+            "custom_components.hoymiles_home.device_settings.READBACK_ATTEMPTS", 1
+        ):
             await display.async_select_option("never")
         written = api.async_write_light_display_settings.call_args.args[-1]
         assert written == {**RAW, "sot": 65535}
         assert display.current_option == "never"
         # Existing seconds entity returns when a regular duration is selected.
-        api.async_light_display_settings.side_effect = [{**RAW, "sot": 65535}, {**RAW, "slot": 60, "sot": 65535}]
-        with patch("custom_components.hoymiles_home.device_settings.READBACK_ATTEMPTS", 1):
+        api.async_light_display_settings.side_effect = [
+            {**RAW, "sot": 65535},
+            {**RAW, "slot": 60, "sot": 65535},
+        ]
+        with patch(
+            "custom_components.hoymiles_home.device_settings.READBACK_ATTEMPTS", 1
+        ):
             await strip.async_select_option("one_minute")
         assert number.available and number.native_value == 60
         assert strip.current_option == "one_minute"
@@ -98,11 +129,18 @@ async def test_custom_seconds_option_preserves_existing_automation_duration(hass
     api = AsyncMock()
     coordinator = HoymilesHomeCoordinator(hass, api, 123, device_controls=True)
     try:
-        coordinator.device_settings.lighting = parse_lighting({**RAW, "sot": 720}, TARGET)
-        entity = HoymilesOffDelaySelect(coordinator, ENTRY, "display_off_delay_preset", "sot")
+        coordinator.device_settings.lighting = parse_lighting(
+            {**RAW, "sot": 720}, TARGET
+        )
+        entity = HoymilesOffDelaySelect(
+            coordinator, ENTRY, "display_off_delay_preset", "sot"
+        )
         assert entity.current_option == "custom"
         assert "custom" in entity.options
-        assert entity.extra_state_attributes == {"delay_seconds": 720, "automatic_off": True}
+        assert entity.extra_state_attributes == {
+            "delay_seconds": 720,
+            "automatic_off": True,
+        }
         await entity.async_select_option("custom")
         api.async_write_light_display_settings.assert_not_called()
     finally:

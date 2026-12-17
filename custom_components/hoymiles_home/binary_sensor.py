@@ -1,6 +1,9 @@
 """Binary sensors for Hoymiles S-Miles Home."""
 
-from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -51,7 +54,10 @@ class HoymilesConnectedSensor(HoymilesEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and (self.coordinator.data or {}).get("live_available", True) is True
+        return (
+            super().available
+            and (self.coordinator.data or {}).get("live_available", True) is True
+        )
 
     @property
     def is_on(self) -> bool | None:

@@ -3,9 +3,13 @@
 import logging
 
 from .const import (
-    AUTH_BASE_URLS, DATA_BASE_URL, STATION_SETTING_READ_URL,
-    STATION_SETTING_STATUS_URL, STATION_SETTING_WRITE_URL,
-    STATION_COMMAND_URL, STATION_COMMAND_STATUS_URL,
+    AUTH_BASE_URLS,
+    DATA_BASE_URL,
+    STATION_SETTING_READ_URL,
+    STATION_SETTING_STATUS_URL,
+    STATION_SETTING_WRITE_URL,
+    STATION_COMMAND_URL,
+    STATION_COMMAND_STATUS_URL,
 )
 from .errors import HoymilesAuthError, HoymilesConnectionError, HoymilesRateLimitError
 from .telemetry import number
@@ -18,49 +22,86 @@ _SETTING_ROUTES = {
     STATION_SETTING_WRITE_URL: ("station_settings", "write"),
 }
 _SETTING_FEATURES = {
-    1518: "heating", 1529: "lighting", 1537: "cutoffs", 84: "output_power",
-    1532: "output_power", 83: "work_mode", 1013: "battery_settings",
+    1518: "heating",
+    1529: "lighting",
+    1537: "cutoffs",
+    84: "output_power",
+    1532: "output_power",
+    83: "work_mode",
+    1013: "battery_settings",
 }
 _KNOWN_STAGES = {
     f"{base}/iam/pub/3/auth/{operation}": stage
     for base in AUTH_BASE_URLS.values()
     for operation, stage in (("pre-insp", "login_challenge"), ("login", "login"))
 }
-_KNOWN_STAGES.update({
-    f"{base}/iam/pub/0/c/region_c": "login_region" for base in AUTH_BASE_URLS.values()
-})
-_KNOWN_STAGES.update({
-    f"{DATA_BASE_URL}/pvm/api/0/station/select_by_page": "station_discovery",
-    f"{DATA_BASE_URL}/pvm/api/0/station_v3/next_p_a": "station_discovery",
-    f"{DATA_BASE_URL}/pvm/api/0/station/find": "station_validation",
-    f"{DATA_BASE_URL}/pvm/api/0/station/select_device_of_tree": "station_validation",
-    f"{DATA_BASE_URL}/pvm-data/api/0/station/data/count_station_real_data": "station_realtime",
-    f"{DATA_BASE_URL}/pvmc/api/0/station/select_by_page_c": "station_discovery",
-    f"{DATA_BASE_URL}/pvmc/api/0/station/select_device_c": "station_validation",
-    f"{DATA_BASE_URL}/pvmc/api/0/station/get_sd_uri_c": "live_uri_mobile",
-    f"{DATA_BASE_URL}/pvm/api/0/station/get_sd_uri": "live_uri_web",
-    f"{DATA_BASE_URL}/pvm-ctl/api/0/dev/setting/status": "device_settings_status",
-    STATION_SETTING_STATUS_URL: "station_settings_status",
-    STATION_COMMAND_URL: "battery_sleep_command",
-    STATION_COMMAND_STATUS_URL: "battery_sleep_status",
-    f"{DATA_BASE_URL}/pvmc/api/0/station/phase/type_s_c": "output_phase_lookup",
-})
+_KNOWN_STAGES.update(
+    {f"{base}/iam/pub/0/c/region_c": "login_region" for base in AUTH_BASE_URLS.values()}
+)
+_KNOWN_STAGES.update(
+    {
+        f"{DATA_BASE_URL}/pvm/api/0/station/select_by_page": "station_discovery",
+        f"{DATA_BASE_URL}/pvm/api/0/station_v3/next_p_a": "station_discovery",
+        f"{DATA_BASE_URL}/pvm/api/0/station/find": "station_validation",
+        f"{DATA_BASE_URL}/pvm/api/0/station/select_device_of_tree": "station_validation",
+        f"{DATA_BASE_URL}/pvm-data/api/0/station/data/count_station_real_data": "station_realtime",
+        f"{DATA_BASE_URL}/pvmc/api/0/station/select_by_page_c": "station_discovery",
+        f"{DATA_BASE_URL}/pvmc/api/0/station/select_device_c": "station_validation",
+        f"{DATA_BASE_URL}/pvmc/api/0/station/get_sd_uri_c": "live_uri_mobile",
+        f"{DATA_BASE_URL}/pvm/api/0/station/get_sd_uri": "live_uri_web",
+        f"{DATA_BASE_URL}/pvm-ctl/api/0/dev/setting/status": "device_settings_status",
+        STATION_SETTING_STATUS_URL: "station_settings_status",
+        STATION_COMMAND_URL: "battery_sleep_command",
+        STATION_COMMAND_STATUS_URL: "battery_sleep_status",
+        f"{DATA_BASE_URL}/pvmc/api/0/station/phase/type_s_c": "output_phase_lookup",
+    }
+)
 _SETTING_STAGES = {
     f"{feature}_{operation}"
-    for feature in {"device_settings", "station_settings"} | set(_SETTING_FEATURES.values())
+    for feature in {"device_settings", "station_settings"}
+    | set(_SETTING_FEATURES.values())
     for operation in ("read", "write")
 }
-STAGES = frozenset(set(_KNOWN_STAGES.values()) | _SETTING_STAGES
-                   | {"reauthentication", "live_data", "other_api"})
-REASONS = frozenset({"http_error", "timeout", "transport_error", "redirect_rejected",
-                     "invalid_json", "cloud_rejected", "invalid_challenge", "missing_token",
-                     "missing_uri", "invalid_uri_type", "untrusted_uri", "invalid_live_data", "live_no_measurements",
-                     "unexpected_response", "authentication", "rate_limited", "connection", "unexpected_error",
-                     "unsupported_auth_version", "unsupported_auth_region", "invalid_auth_routing",
-                     "session_expired", "client_update_required", "home_app_required",
-                     "invalid_work_mode_settings", "unsupported_profile_operation", "account_action_required",
-                     "invalid_enduser_metadata", "invalid_enduser_station_id",
-                     "invalid_enduser_classification", "invalid_enduser_tree"})
+STAGES = frozenset(
+    set(_KNOWN_STAGES.values())
+    | _SETTING_STAGES
+    | {"reauthentication", "live_data", "other_api"}
+)
+REASONS = frozenset(
+    {
+        "http_error",
+        "timeout",
+        "transport_error",
+        "redirect_rejected",
+        "invalid_json",
+        "cloud_rejected",
+        "invalid_challenge",
+        "missing_token",
+        "missing_uri",
+        "invalid_uri_type",
+        "untrusted_uri",
+        "invalid_live_data",
+        "live_no_measurements",
+        "unexpected_response",
+        "authentication",
+        "rate_limited",
+        "connection",
+        "unexpected_error",
+        "unsupported_auth_version",
+        "unsupported_auth_region",
+        "invalid_auth_routing",
+        "session_expired",
+        "client_update_required",
+        "home_app_required",
+        "invalid_work_mode_settings",
+        "unsupported_profile_operation",
+        "account_action_required",
+        "invalid_enduser_metadata",
+        "invalid_enduser_station_id",
+        "invalid_enduser_classification",
+        "invalid_enduser_tree",
+    }
+)
 
 
 def cloud_failure_reason(response):
@@ -76,10 +117,14 @@ def cloud_failure_reason(response):
         return "rate_limited"
     if "your app version is low. please update to the latest version." in text:
         return "client_update_required"
-    if any(signal in text for signal in (
-        "can only login to the s-miles home", "can only log in to s-miles home app",
-        "can only be used for logging in to the s-miles home app",
-    )):
+    if any(
+        signal in text
+        for signal in (
+            "can only login to the s-miles home",
+            "can only log in to s-miles home app",
+            "can only be used for logging in to the s-miles home app",
+        )
+    ):
         return "home_app_required"
     return "cloud_rejected"
 
@@ -92,19 +137,33 @@ def request_stage(url, payload=None, live_uri=None):
         if type(action) is int:
             family = _SETTING_FEATURES.get(action, family)
         return f"{family}_{operation}"
-    return _KNOWN_STAGES.get(url, "live_data" if live_uri is not None and url == live_uri else "other_api")
+    return _KNOWN_STAGES.get(
+        url, "live_data" if live_uri is not None and url == live_uri else "other_api"
+    )
 
 
 def safe_code(value):
-    if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 6:
+    if (
+        isinstance(value, str)
+        and value.isascii()
+        and value.isdecimal()
+        and len(value) <= 6
+    ):
         value = int(value)
     return value if type(value) is int and 0 <= value <= 999999 else "unavailable"
 
 
 def value_kind(value):
     """Only fixed type labels; no repr, arbitrary class names or field values."""
-    return {dict: "object", list: "array", str: "string", int: "integer", float: "number",
-            bool: "boolean", type(None): "null"}.get(type(value), "other")
+    return {
+        dict: "object",
+        list: "array",
+        str: "string",
+        int: "integer",
+        float: "number",
+        bool: "boolean",
+        type(None): "null",
+    }.get(type(value), "other")
 
 
 def work_mode_response_summary(result):
@@ -118,19 +177,26 @@ def work_mode_response_summary(result):
     def known(value, allowed):
         return value if type(value) is int and value in allowed else "unavailable"
 
-    return (f"command_code={safe_code(result.get('code'))} data_type={value_kind(data)} "
-            f"app_mode={known(fields.get('mode'), (2, 3))} "
-            f"tou_submode={known(tou_fields.get('mode'), (1, 2, 3, 4, 5))} "
-            f"self_settings_type={value_kind(fields.get('k_2'))} "
-            f"tou_settings_type={value_kind(tou)} "
-            f"soc_l_type={value_kind(fields.get('soc_l'))} "
-            f"soc_h_type={value_kind(fields.get('soc_h'))}")
+    return (
+        f"command_code={safe_code(result.get('code'))} data_type={value_kind(data)} "
+        f"app_mode={known(fields.get('mode'), (2, 3))} "
+        f"tou_submode={known(tou_fields.get('mode'), (1, 2, 3, 4, 5))} "
+        f"self_settings_type={value_kind(fields.get('k_2'))} "
+        f"tou_settings_type={value_kind(tou)} "
+        f"soc_l_type={value_kind(fields.get('soc_l'))} "
+        f"soc_h_type={value_kind(fields.get('soc_h'))}"
+    )
 
 
 def live_response_summary(payload):
     """Describe the actual live acceptance criteria, without exposing measurements."""
+
     def field_kind(key):
-        return value_kind(payload[key]) if isinstance(payload, dict) and key in payload else "missing"
+        return (
+            value_kind(payload[key])
+            if isinstance(payload, dict) and key in payload
+            else "missing"
+        )
 
     object_state = "not_object"
     con_state = "missing"
@@ -147,9 +213,11 @@ def live_response_summary(payload):
                 delay_state = "negative"
             else:
                 delay_state = "nonnegative"
-    return (f"data_type={value_kind(payload)} flow_type={field_kind('flow')} "
-            f"con_type={field_kind('con')} con_state={con_state} power_type={field_kind('power')} "
-            f"object_state={object_state} dly_type={field_kind('dly')} dly_state={delay_state}")
+    return (
+        f"data_type={value_kind(payload)} flow_type={field_kind('flow')} "
+        f"con_type={field_kind('con')} con_state={con_state} power_type={field_kind('power')} "
+        f"object_state={object_state} dly_type={field_kind('dly')} dly_state={delay_state}"
+    )
 
 
 def response_summary(response):
@@ -160,8 +228,14 @@ def response_summary(response):
     uri = "missing"
     if isinstance(data, dict) and "uri" in data:
         value = data["uri"]
-        uri = "empty" if value is None or value == "" else "string" if isinstance(value, str) else "wrong_type"
-    return f"cloud_status={safe_code(response.get('status'))} data_type={kind} uri={uri}"
+        uri = (
+            "empty"
+            if value is None or value == ""
+            else "string" if isinstance(value, str) else "wrong_type"
+        )
+    return (
+        f"cloud_status={safe_code(response.get('status'))} data_type={kind} uri={uri}"
+    )
 
 
 class CloudDiagnosticError(HoymilesConnectionError):
@@ -188,5 +262,8 @@ def failure_reason(error):
 
 def log_failure(stage, error):
     """Used by setup paths too; never interpolate exception text or traceback."""
-    LOGGER.warning("Cloud setup failed: stage=%s reason=%s", stage if stage in STAGES else "other_api",
-                   failure_reason(error))
+    LOGGER.warning(
+        "Cloud setup failed: stage=%s reason=%s",
+        stage if stage in STAGES else "other_api",
+        failure_reason(error),
+    )

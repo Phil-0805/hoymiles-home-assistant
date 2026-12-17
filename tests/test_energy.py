@@ -24,23 +24,17 @@ class TestBatteryEnergy(unittest.TestCase):
         )
 
     def test_charge_energy(self):
-        charge, discharge = energy.integrate_battery_energy(
-            0, 0, 100, 100, 3600
-        )
+        charge, discharge = energy.integrate_battery_energy(0, 0, 100, 100, 3600)
         self.assertEqual(charge, 100)
         self.assertEqual(discharge, 0)
 
     def test_discharge_energy(self):
-        charge, discharge = energy.integrate_battery_energy(
-            0, 0, -200, -200, 1800
-        )
+        charge, discharge = energy.integrate_battery_energy(0, 0, -200, -200, 1800)
         self.assertEqual(charge, 0)
         self.assertEqual(discharge, 100)
 
     def test_direction_change(self):
-        charge, discharge = energy.integrate_battery_energy(
-            0, 0, 100, -100, 3600
-        )
+        charge, discharge = energy.integrate_battery_energy(0, 0, 100, -100, 3600)
         self.assertEqual(charge, 50)
         self.assertEqual(discharge, 50)
 

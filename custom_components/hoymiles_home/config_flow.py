@@ -46,19 +46,30 @@ from .telemetry import PV_POWER_SOURCE, PV_POWER_SOURCES
 
 
 def _profile_selector(default="home"):
-    return {vol.Optional(CONF_CLIENT_PROFILE, default=default): SelectSelector(SelectSelectorConfig(
-        options=list(CLIENT_PROFILES), translation_key=CONF_CLIENT_PROFILE,
-        mode=SelectSelectorMode.DROPDOWN,
-    ))}
+    return {
+        vol.Optional(CONF_CLIENT_PROFILE, default=default): SelectSelector(
+            SelectSelectorConfig(
+                options=list(CLIENT_PROFILES),
+                translation_key=CONF_CLIENT_PROFILE,
+                mode=SelectSelectorMode.DROPDOWN,
+            )
+        )
+    }
 
 
 def _history_selector(options):
     """Keep sampling opt-in and use the same choices for every account profile."""
     value = options.get(CONF_HISTORY_INTERVAL, "off")
     default = value if isinstance(value, str) and value in HISTORY_INTERVALS else "off"
-    return {vol.Optional(CONF_HISTORY_INTERVAL, default=default): SelectSelector(
-        SelectSelectorConfig(options=list(HISTORY_INTERVALS),
-                             translation_key=CONF_HISTORY_INTERVAL, mode=SelectSelectorMode.DROPDOWN))}
+    return {
+        vol.Optional(CONF_HISTORY_INTERVAL, default=default): SelectSelector(
+            SelectSelectorConfig(
+                options=list(HISTORY_INTERVALS),
+                translation_key=CONF_HISTORY_INTERVAL,
+                mode=SelectSelectorMode.DROPDOWN,
+            )
+        )
+    }
 
 
 @lru_cache(maxsize=1)
@@ -68,7 +79,9 @@ def _time_zone_options() -> list[str]:
 
 
 async def _async_has_station_access(
-    client: HoymilesHomeClient, profile: str, station_id: int,
+    client: HoymilesHomeClient,
+    profile: str,
+    station_id: int,
 ) -> bool:
     """Use the same station validation for setup and reauthentication."""
     if profile == "enduser":
@@ -83,8 +96,10 @@ def _station_error(error: HoymilesConnectionError) -> str:
     if reason == "unsupported_profile_operation":
         return "unsupported_station"
     if reason in {
-        "invalid_enduser_metadata", "invalid_enduser_station_id",
-        "invalid_enduser_classification", "invalid_enduser_tree",
+        "invalid_enduser_metadata",
+        "invalid_enduser_station_id",
+        "invalid_enduser_classification",
+        "invalid_enduser_tree",
     }:
         return "invalid_station_response"
     return "cannot_connect"
@@ -113,15 +128,20 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         errors = {}
         if user_input is not None:
-            profile = user_input.get(CONF_CLIENT_PROFILE, entry.data.get(CONF_CLIENT_PROFILE, "home"))
+            profile = user_input.get(
+                CONF_CLIENT_PROFILE, entry.data.get(CONF_CLIENT_PROFILE, "home")
+            )
             client = HoymilesHomeClient(
                 async_get_clientsession(self.hass, verify_ssl=True),
-                entry.data[CONF_USERNAME], user_input[CONF_PASSWORD],
+                entry.data[CONF_USERNAME],
+                user_input[CONF_PASSWORD],
                 **({"profile": profile} if profile != "home" else {}),
             )
             try:
                 await client.async_login()
-                if not await _async_has_station_access(client, profile, entry.data[CONF_STATION_ID]):
+                if not await _async_has_station_access(
+                    client, profile, entry.data[CONF_STATION_ID]
+                ):
                     errors["base"] = "invalid_station"
             except HoymilesAuthError as err:
                 log_failure("reauthentication", err)
@@ -134,13 +154,20 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if profile != "home" or CONF_CLIENT_PROFILE in entry.data:
                     updates[CONF_CLIENT_PROFILE] = profile
                 return self.async_update_reload_and_abort(
-                    entry, data_updates=updates,
+                    entry,
+                    data_updates=updates,
                 )
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): TextSelector(
-                TextSelectorConfig(type=TextSelectorType.PASSWORD)
-            ), **_profile_selector(entry.data.get(CONF_CLIENT_PROFILE, "home"))}), errors=errors,
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_PASSWORD): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                    **_profile_selector(entry.data.get(CONF_CLIENT_PROFILE, "home")),
+                }
+            ),
+            errors=errors,
         )
 
     async def async_step_user(
@@ -227,7 +254,8 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "value": str(station["sid"]),
                 "label": (
                     f"{station['name']} ({station['sid']})"
-                    if station["name"] else str(station["sid"])
+                    if station["name"]
+                    else str(station["sid"])
                 ),
             }
             for station in self._stations
@@ -279,7 +307,9 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         else:
             try:
                 if not await _async_has_station_access(
-                    self._client, self._credentials.get(CONF_CLIENT_PROFILE, "home"), station_id,
+                    self._client,
+                    self._credentials.get(CONF_CLIENT_PROFILE, "home"),
+                    station_id,
                 ):
                     errors["base"] = "invalid_station"
             except HoymilesAuthError as err:
@@ -330,69 +360,85 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
     """Allow comparison of PV fields without recreating the station."""
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        if self.config_entry.data.get(CONF_CLIENT_PROFILE) == "enduser":
+        profile = self.config_entry.data.get(CONF_CLIENT_PROFILE, "home")
+        if profile == "enduser":
             return await self.async_step_enduser(user_input)
         if user_input is not None:
             options = {**self.config_entry.options, **user_input}
             options.pop(CONF_BATTERY_TEMPERATURES, None)
-            return self.async_create_entry(
-                title="", data=options
-            )
+            return self.async_create_entry(title="", data=options)
         timezones = await self.hass.async_add_executor_job(_time_zone_options)
         schema = {
             **_history_selector(self.config_entry.options),
             vol.Required(
                 PV_POWER_SOURCE,
                 default=self.config_entry.options.get(PV_POWER_SOURCE, "auto"),
-            ): SelectSelector(SelectSelectorConfig(
-                options=list(PV_POWER_SOURCES),
-                translation_key=PV_POWER_SOURCE,
-                mode=SelectSelectorMode.DROPDOWN,
-            )),
-            vol.Optional(
-                CONF_BATTERY_CONTROLS,
-                default=self.config_entry.options.get(CONF_BATTERY_CONTROLS, False),
-            ): BooleanSelector(),
-            vol.Optional(
-                CONF_DEVICE_CONTROLS,
-                default=self.config_entry.options.get(CONF_DEVICE_CONTROLS, False),
-            ): BooleanSelector(),
-            vol.Optional(
-                CONF_INVERTER_DETAILS,
-                default=self.config_entry.options.get(CONF_INVERTER_DETAILS, False),
-            ): BooleanSelector(),
-            vol.Optional(
-                CONF_SLEEP_CONTROLS,
-                default=self.config_entry.options.get(CONF_SLEEP_CONTROLS, False),
-            ): BooleanSelector(),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(PV_POWER_SOURCES),
+                    translation_key=PV_POWER_SOURCE,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+        }
+        if profile != "installer":
+            schema.update(
+                {
+                    vol.Optional(
+                        option, default=self.config_entry.options.get(option, False)
+                    ): BooleanSelector()
+                    for option in (
+                        CONF_BATTERY_CONTROLS,
+                        CONF_DEVICE_CONTROLS,
+                        CONF_INVERTER_DETAILS,
+                        CONF_SLEEP_CONTROLS,
+                    )
+                }
+            )
+        schema[
             vol.Optional(
                 CONF_STATION_TIMEZONE,
-                default=self.config_entry.options.get(CONF_STATION_TIMEZONE, self.hass.config.time_zone),
-            ): SelectSelector(SelectSelectorConfig(
-                options=timezones, mode=SelectSelectorMode.DROPDOWN,
-            )),
-        }
-        if self.config_entry.data.get(CONF_CLIENT_PROFILE) == "installer":
-            unsupported = {CONF_BATTERY_CONTROLS, CONF_DEVICE_CONTROLS, CONF_INVERTER_DETAILS, CONF_SLEEP_CONTROLS}
-            schema = {key: value for key, value in schema.items() if key.schema not in unsupported}
+                default=self.config_entry.options.get(
+                    CONF_STATION_TIMEZONE, self.hass.config.time_zone
+                ),
+            )
+        ] = SelectSelector(
+            SelectSelectorConfig(options=timezones, mode=SelectSelectorMode.DROPDOWN)
+        )
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 
     async def async_step_enduser(self, user_input=None) -> ConfigFlowResult:
         """Expose the options supported by the Enduser monitoring profile."""
         if user_input is not None:
-            return self.async_create_entry(title="", data={**self.config_entry.options, **user_input})
+            return self.async_create_entry(
+                title="", data={**self.config_entry.options, **user_input}
+            )
         timezones = await self.hass.async_add_executor_job(_time_zone_options)
-        return self.async_show_form(step_id="enduser", data_schema=vol.Schema({
-            **_history_selector(self.config_entry.options),
-            vol.Optional(
-                CONF_ENDUSER_FLOW_DIRECTION,
-                default=flow_direction_option(self.config_entry.options),
-            ): SelectSelector(SelectSelectorConfig(
-                options=list(ENDUSER_FLOW_DIRECTIONS),
-                translation_key=CONF_ENDUSER_FLOW_DIRECTION,
-                mode=SelectSelectorMode.DROPDOWN,
-            )),
-            vol.Required(CONF_STATION_TIMEZONE, default=self.config_entry.options.get(
-                CONF_STATION_TIMEZONE, self.hass.config.time_zone)): SelectSelector(
-                    SelectSelectorConfig(options=timezones, mode=SelectSelectorMode.DROPDOWN)),
-        }))
+        return self.async_show_form(
+            step_id="enduser",
+            data_schema=vol.Schema(
+                {
+                    **_history_selector(self.config_entry.options),
+                    vol.Optional(
+                        CONF_ENDUSER_FLOW_DIRECTION,
+                        default=flow_direction_option(self.config_entry.options),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(ENDUSER_FLOW_DIRECTIONS),
+                            translation_key=CONF_ENDUSER_FLOW_DIRECTION,
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    vol.Required(
+                        CONF_STATION_TIMEZONE,
+                        default=self.config_entry.options.get(
+                            CONF_STATION_TIMEZONE, self.hass.config.time_zone
+                        ),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=timezones, mode=SelectSelectorMode.DROPDOWN
+                        )
+                    ),
+                }
+            ),
+        )

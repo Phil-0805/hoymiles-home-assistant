@@ -14,17 +14,32 @@ from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.button import HoymilesRefreshDeviceSettingsButton
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.device_settings import (
-    light_target, light_update, parse_heating, parse_lighting, settings_equal,
+    light_target,
+    light_update,
+    parse_heating,
+    parse_lighting,
+    settings_equal,
 )
-from custom_components.hoymiles_home.errors import HoymilesConnectionError, HoymilesRateLimitError
+from custom_components.hoymiles_home.errors import (
+    HoymilesConnectionError,
+    HoymilesRateLimitError,
+)
 from custom_components.hoymiles_home.light import HoymilesIndicatorLight
 from custom_components.hoymiles_home.number import HoymilesDeviceSettingNumber
 from custom_components.hoymiles_home.switch import HoymilesHeatingPermissionSwitch
 
 TARGET = {"dev_sn": "ABCDEF000001", "dtu_sn": "ABCDEF000002"}
 TREE = [{"type": 12, "sn": TARGET["dev_sn"], "dtu_sn": TARGET["dtu_sn"]}]
-RAW = {"r": 10, "g": 20, "b": 30, "slb": 128, "slot": 300,
-       "ldb": 128, "sot": 300, "vendor_option": {"value": 1}}
+RAW = {
+    "r": 10,
+    "g": 20,
+    "b": 30,
+    "slb": 128,
+    "slot": 300,
+    "ldb": 128,
+    "sot": 300,
+    "vendor_option": {"value": 1},
+}
 ENTRY = SimpleNamespace(entry_id="entry", data={"station_id": 123})
 
 
@@ -57,8 +72,10 @@ def test_target_selection_never_guesses_among_controllers():
     assert light_target([{"type": 12, "sn": "untrusted/address"}]) is None
 
 
-@pytest.mark.parametrize("change", [{"r": True}, {"slb": 256}, {"slot": -1},
-                                    {"sot": 3601}, {"effect": "rainbow"}, {}])
+@pytest.mark.parametrize(
+    "change",
+    [{"r": True}, {"slb": 256}, {"slot": -1}, {"sot": 3601}, {"effect": "rainbow"}, {}],
+)
 def test_invalid_updates_do_not_change_snapshot(change):
     parsed = parse_lighting(RAW, TARGET)
     with pytest.raises(HoymilesConnectionError):
@@ -73,30 +90,52 @@ def test_capabilities_and_private_snapshot_are_separate():
     assert changed == {**RAW, "ldb": 255}
     changed["vendor_option"]["value"] = 2
     assert RAW["vendor_option"]["value"] == 1
-    assert set(parse_lighting(RAW, {"dev_sn": "280500000001"})["values"]) == {"ldb", "sot"}
-    assert set(parse_lighting({k: v for k, v in RAW.items() if k != "r"}, TARGET)["values"]) == {"ldb", "sot"}
+    assert set(parse_lighting(RAW, {"dev_sn": "280500000001"})["values"]) == {
+        "ldb",
+        "sot",
+    }
+    assert set(
+        parse_lighting({k: v for k, v in RAW.items() if k != "r"}, TARGET)["values"]
+    ) == {"ldb", "sot"}
     assert not settings_equal({"value": True}, {"value": 1})
 
 
-@pytest.mark.parametrize("data", [{}, {"ldb": True, "sot": 300}, {"ldb": 1, "sot": 3601},
-                                  {**RAW, "bad": float("nan")}])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"ldb": True, "sot": 300},
+        {"ldb": 1, "sot": 3601},
+        {**RAW, "bad": float("nan")},
+    ],
+)
 def test_incomplete_or_invalid_display_is_unavailable(data):
     with pytest.raises(HoymilesConnectionError):
         parse_lighting(data, TARGET)
 
 
-async def test_light_write_preserves_fresh_app_settings_and_checks_complete_readback(controls):
+async def test_light_write_preserves_fresh_app_settings_and_checks_complete_readback(
+    controls,
+):
     coordinator, api, manager = controls
     fresh = {**deepcopy(RAW), "sot": 900, "vendor_option": {"value": 2}}
     expected = {**fresh, "slb": 200}
     api.async_light_display_settings.side_effect = [fresh, expected]
     await manager.async_set_lighting({"slb": 200})
-    api.async_write_light_display_settings.assert_awaited_once_with(123, TARGET, expected)
+    api.async_write_light_display_settings.assert_awaited_once_with(
+        123, TARGET, expected
+    )
     assert manager.lighting["values"]["sot"] == 900
 
 
-@pytest.mark.parametrize("readback", [RAW, {**RAW, "slb": 200, "sot": 500},
-                                      {**RAW, "slb": 200, "vendor_option": {"value": True}}])
+@pytest.mark.parametrize(
+    "readback",
+    [
+        RAW,
+        {**RAW, "slb": 200, "sot": 500},
+        {**RAW, "slb": 200, "vendor_option": {"value": True}},
+    ],
+)
 async def test_failed_confirmation_never_resends_write(controls, readback):
     _, api, manager = controls
     api.async_light_display_settings.side_effect = [RAW, readback]
@@ -153,15 +192,22 @@ async def test_concurrent_changes_take_new_snapshots(controls):
 
     api.async_light_display_settings.side_effect = read
     api.async_write_light_display_settings.side_effect = write
-    await asyncio.gather(manager.async_set_lighting({"ldb": 255}), manager.async_set_lighting({"sot": 900}))
+    await asyncio.gather(
+        manager.async_set_lighting({"ldb": 255}),
+        manager.async_set_lighting({"sot": 900}),
+    )
     assert state == {**RAW, "ldb": 255, "sot": 900}
     assert api.async_write_light_display_settings.await_count == 2
 
 
-@pytest.mark.parametrize("value", [True, -1, 101, 2.5, float("nan"), float("inf"), "50"])
+@pytest.mark.parametrize(
+    "value", [True, -1, 101, 2.5, float("nan"), float("inf"), "50"]
+)
 async def test_invalid_number_values_do_not_contact_cloud(controls, value):
     coordinator, api, _ = controls
-    entity = HoymilesDeviceSettingNumber(coordinator, ENTRY, "display_brightness", "ldb", 100, "%")
+    entity = HoymilesDeviceSettingNumber(
+        coordinator, ENTRY, "display_brightness", "ldb", 100, "%"
+    )
     with pytest.raises(HomeAssistantError):
         await entity.async_set_native_value(value)
     api.async_light_display_settings.assert_not_awaited()
@@ -171,8 +217,12 @@ async def test_entity_units_rgb_and_private_attributes(controls):
     coordinator, _, manager = controls
     manager.async_set_lighting = AsyncMock()
     light = HoymilesIndicatorLight(coordinator, ENTRY)
-    brightness = HoymilesDeviceSettingNumber(coordinator, ENTRY, "display_brightness", "ldb", 100, "%")
-    timeout = HoymilesDeviceSettingNumber(coordinator, ENTRY, "display_off_delay", "sot", 3600, "s")
+    brightness = HoymilesDeviceSettingNumber(
+        coordinator, ENTRY, "display_brightness", "ldb", 100, "%"
+    )
+    timeout = HoymilesDeviceSettingNumber(
+        coordinator, ENTRY, "display_off_delay", "sot", 3600, "s"
+    )
     assert light.rgb_color == (10, 20, 30)
     assert light.brightness == 128
     assert brightness.native_value == 50
@@ -182,7 +232,9 @@ async def test_entity_units_rgb_and_private_attributes(controls):
     await timeout.async_set_native_value(900)
     manager.async_set_lighting.assert_awaited_with({"sot": 900})
     await light.async_turn_on(brightness=100, rgb_color=(1, 2, 3))
-    manager.async_set_lighting.assert_awaited_with({"slb": 100, "r": 1, "g": 2, "b": 3}, turn_on=True)
+    manager.async_set_lighting.assert_awaited_with(
+        {"slb": 100, "r": 1, "g": 2, "b": 3}, turn_on=True
+    )
     await light.async_turn_off()
     manager.async_set_lighting.assert_awaited_with({"slb": 0})
     assert light.extra_state_attributes is None
@@ -212,11 +264,15 @@ async def test_refresh_coalesces_and_cache_expires(controls):
     assert not manager.available("heating")
 
 
-async def test_manual_refresh_reports_partial_failure_and_preserves_success(controls, freezer):
+async def test_manual_refresh_reports_partial_failure_and_preserves_success(
+    controls, freezer
+):
     coordinator, api, manager = controls
     button = HoymilesRefreshDeviceSettingsButton(coordinator, ENTRY)
     api.async_heating_settings.return_value = {"enable": 1}
-    api.async_light_display_settings.side_effect = HoymilesConnectionError("synthetic light read failure")
+    api.async_light_display_settings.side_effect = HoymilesConnectionError(
+        "synthetic light read failure"
+    )
     with pytest.raises(HomeAssistantError) as failed:
         await button.async_press()
     assert failed.value.translation_key == "device_settings_refresh_failed"
@@ -238,7 +294,9 @@ async def test_manual_refresh_reports_partial_failure_and_preserves_success(cont
 async def test_entity_input_errors_are_localized_without_contacting_cloud(controls):
     coordinator, api, _ = controls
     light = HoymilesIndicatorLight(coordinator, ENTRY)
-    number = HoymilesDeviceSettingNumber(coordinator, ENTRY, "display_brightness", "ldb", 100, "%")
+    number = HoymilesDeviceSettingNumber(
+        coordinator, ENTRY, "display_brightness", "ldb", 100, "%"
+    )
     for action, key in (
         (light.async_turn_on(rgb_color=(1, 2)), "invalid_indicator_color"),
         (light.async_turn_off(effect="synthetic"), "invalid_indicator_option"),
@@ -260,19 +318,26 @@ async def test_rate_limit_stops_followup_and_respects_pause(controls):
     assert await manager.async_refresh() is False
 
 
-@pytest.mark.parametrize("operation,expected", [
-    ("heating_read", {"action": 1518, "data": {"sid": 123}}),
-    ("heating_write", {"action": 1518, "data": {"sid": 123, "enable": 1}}),
-    ("light_read", {"action": 1529, **TARGET, "sid": 123}),
-    ("light_write", {"action": 1529, **TARGET, "data": {**RAW, "sid": 123}}),
-])
+@pytest.mark.parametrize(
+    "operation,expected",
+    [
+        ("heating_read", {"action": 1518, "data": {"sid": 123}}),
+        ("heating_write", {"action": 1518, "data": {"sid": 123, "enable": 1}}),
+        ("light_read", {"action": 1529, **TARGET, "sid": 123}),
+        ("light_write", {"action": 1529, **TARGET, "data": {**RAW, "sid": 123}}),
+    ],
+)
 async def test_exact_vendor_envelopes_and_device_endpoints(operation, expected):
     client = HoymilesHomeClient(AsyncMock(), "test@example.com", "secret")
     client.async_ensure_login = AsyncMock()
     data = {"enable": 0} if operation.startswith("heating") else RAW
-    client._json = AsyncMock(side_effect=[{"status": 0, "data": "command"},
-        {"status": 0, "data": {"code": 2}},
-        {"status": 0, "data": json.dumps({"code": 0, "data": data})}])
+    client._json = AsyncMock(
+        side_effect=[
+            {"status": 0, "data": "command"},
+            {"status": 0, "data": {"code": 2}},
+            {"status": 0, "data": json.dumps({"code": 0, "data": data})},
+        ]
+    )
     with patch("custom_components.hoymiles_home.api.BATTERY_SETTINGS_POLL_INTERVAL", 0):
         if operation == "heating_read":
             assert await client.async_heating_settings(123) == data
@@ -283,7 +348,9 @@ async def test_exact_vendor_envelopes_and_device_endpoints(operation, expected):
         else:
             await client.async_write_light_display_settings(123, TARGET, RAW)
     first = client._json.await_args_list[0]
-    assert first.args[0].endswith("/dev/setting/" + ("write" if operation.endswith("write") else "read"))
+    assert first.args[0].endswith(
+        "/dev/setting/" + ("write" if operation.endswith("write") else "read")
+    )
     assert first.args[1] == expected
     assert client._json.await_args_list[1].args[1] == {"id": "command"}
     assert client._json.await_args_list[1].args[0].endswith("/dev/setting/status")
@@ -305,7 +372,9 @@ async def test_color_only_keeps_fresh_brightness(controls):
     expected = {**fresh, "r": 1, "g": 2, "b": 3}
     api.async_light_display_settings.side_effect = [fresh, expected]
     await manager.async_set_lighting({"r": 1, "g": 2, "b": 3}, turn_on=True)
-    api.async_write_light_display_settings.assert_awaited_once_with(123, TARGET, expected)
+    api.async_write_light_display_settings.assert_awaited_once_with(
+        123, TARGET, expected
+    )
 
 
 async def test_turn_on_from_zero_uses_full_brightness_and_preserves_color(controls):
@@ -314,7 +383,9 @@ async def test_turn_on_from_zero_uses_full_brightness_and_preserves_color(contro
     expected = {**RAW, "slb": 255}
     api.async_light_display_settings.side_effect = [fresh, expected]
     await manager.async_set_lighting({}, turn_on=True)
-    api.async_write_light_display_settings.assert_awaited_once_with(123, TARGET, expected)
+    api.async_write_light_display_settings.assert_awaited_once_with(
+        123, TARGET, expected
+    )
 
 
 async def test_already_matching_settings_do_not_send_write(controls):
@@ -325,8 +396,16 @@ async def test_already_matching_settings_do_not_send_write(controls):
     api.async_write_light_display_settings.assert_not_awaited()
 
 
-@pytest.mark.parametrize("kwargs", [{"brightness": True}, {"brightness": 256},
-    {"rgb_color": (1, 2)}, {"rgb_color": (1, -1, 2)}, {"rgb_color": (1, 2, 3.5)}])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"brightness": True},
+        {"brightness": 256},
+        {"rgb_color": (1, 2)},
+        {"rgb_color": (1, -1, 2)},
+        {"rgb_color": (1, 2, 3.5)},
+    ],
+)
 async def test_invalid_light_values_do_not_contact_cloud(controls, kwargs):
     coordinator, api, _ = controls
     entity = HoymilesIndicatorLight(coordinator, ENTRY)
@@ -372,7 +451,9 @@ async def test_shutdown_cancels_background_read(controls):
 async def test_bad_device_status_fails_without_raw_response_leak(status):
     client = HoymilesHomeClient(AsyncMock(), "test@example.com", "secret")
     client.async_ensure_login = AsyncMock()
-    client._json = AsyncMock(side_effect=[{"status": 0, "data": 1}, {"status": 0, "data": status}])
+    client._json = AsyncMock(
+        side_effect=[{"status": 0, "data": 1}, {"status": 0, "data": status}]
+    )
     with patch("custom_components.hoymiles_home.api.BATTERY_SETTINGS_POLL_INTERVAL", 0):
         with pytest.raises(HoymilesConnectionError):
             await client.async_heating_settings(123)
@@ -387,6 +468,7 @@ async def test_light_read_rejects_wrong_station():
 
 async def test_platforms_are_opt_in_and_create_expected_controls(controls, hass):
     from custom_components.hoymiles_home import light, switch, number, button
+
     coordinator, _, _ = controls
     entry = SimpleNamespace(**vars(ENTRY), runtime_data=coordinator)
     entities = []

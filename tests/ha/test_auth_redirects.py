@@ -8,7 +8,10 @@ import pytest
 from aiohttp import ClientResponseError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
-from custom_components.hoymiles_home.errors import HoymilesConnectionError, HoymilesRateLimitError
+from custom_components.hoymiles_home.errors import (
+    HoymilesConnectionError,
+    HoymilesRateLimitError,
+)
 from custom_components.hoymiles_home.security import trusted_auth_redirect
 
 SECRET = "PRIVATE_EMAIL_PASSWORD_TOKEN_LOCATION"
@@ -17,13 +20,18 @@ LOGIN = "https://euapi.hoymiles.com/iam/pub/3/auth/login"
 
 
 def response(status=200, data=None, location=None):
-    result = MagicMock(status=status, headers={} if location is None else {"Location": location})
+    result = MagicMock(
+        status=status, headers={} if location is None else {"Location": location}
+    )
+
     async def chunks(*args):
         yield json.dumps(data or {"status": "0", "data": {}}).encode()
+
     result.content.iter_chunked = chunks
     if status == 429:
-        result.raise_for_status.side_effect = ClientResponseError(MagicMock(), (), status=429,
-                                                                 headers={"Retry-After": "60"})
+        result.raise_for_status.side_effect = ClientResponseError(
+            MagicMock(), (), status=429, headers={"Retry-After": "60"}
+        )
     return result
 
 
@@ -42,7 +50,9 @@ def client_with(*responses):
 @pytest.mark.parametrize("source", [PRE, LOGIN])
 @pytest.mark.parametrize("status", [302, 307])
 @pytest.mark.parametrize("host", ["neapi.hoymiles.com", "indapi.hoymiles.com"])
-async def test_auth_redirect_keeps_post_and_body_and_never_forwards_old_token(source, status, host, caplog):
+async def test_auth_redirect_keeps_post_and_body_and_never_forwards_old_token(
+    source, status, host, caplog
+):
     target = source.replace("euapi.hoymiles.com", host)
     final = {"status": "0", "data": {"token": SECRET}}
     api = client_with(response(status, location=target), response(data=final))
@@ -60,26 +70,32 @@ async def test_auth_redirect_keeps_post_and_body_and_never_forwards_old_token(so
     assert SECRET not in caplog.text
 
 
-@pytest.mark.parametrize("target", [
-    None, "", "/iam/pub/3/auth/pre-insp", "http://neapi.hoymiles.com/iam/pub/3/auth/pre-insp",
-    "https://evil.example/iam/pub/3/auth/pre-insp",
-    "https://euapi.hoymiles.com.evil.example/iam/pub/3/auth/pre-insp",
-    "https://static.hoymiles.com/iam/pub/3/auth/pre-insp",
-    "https://neapi-test.hoymiles.com/iam/pub/3/auth/pre-insp",
-    "https://neapi.hoymiles.com/iam/pub/3/auth/login",
-    "https://neapi.hoymiles.com/iam/pub/3/auth/pre-insp?token=" + SECRET,
-    "https://neapi.hoymiles.com/iam/pub/3/auth/pre-insp#" + SECRET,
-    "https://" + SECRET + "@neapi.hoymiles.com/iam/pub/3/auth/pre-insp",
-    "https://neapi.hoymiles.com:444/iam/pub/3/auth/pre-insp",
-    "https://neapi.hoymiles.com/iam/pub/3/auth/pre-insp\n",
-    "https://evil.example/iam/pub/3/auth/pre-insp?times=1",
-    "https://static.hoymiles.com/iam/pub/3/auth/pre-insp?times=1",
-    "http://neapi.hoymiles.com/iam/pub/3/auth/pre-insp?times=1",
-    "https://neapi.hoymiles.com:444/iam/pub/3/auth/pre-insp?times=1",
-    "https://neapi.hoymiles.com/iam/pub/3/auth/login?times=1",
-    "https://" + SECRET + "@neapi.hoymiles.com/iam/pub/3/auth/pre-insp?times=1",
-    PRE,
-])
+@pytest.mark.parametrize(
+    "target",
+    [
+        None,
+        "",
+        "/iam/pub/3/auth/pre-insp",
+        "http://neapi.hoymiles.com/iam/pub/3/auth/pre-insp",
+        "https://evil.example/iam/pub/3/auth/pre-insp",
+        "https://euapi.hoymiles.com.evil.example/iam/pub/3/auth/pre-insp",
+        "https://static.hoymiles.com/iam/pub/3/auth/pre-insp",
+        "https://neapi-test.hoymiles.com/iam/pub/3/auth/pre-insp",
+        "https://neapi.hoymiles.com/iam/pub/3/auth/login",
+        "https://neapi.hoymiles.com/iam/pub/3/auth/pre-insp?token=" + SECRET,
+        "https://neapi.hoymiles.com/iam/pub/3/auth/pre-insp#" + SECRET,
+        "https://" + SECRET + "@neapi.hoymiles.com/iam/pub/3/auth/pre-insp",
+        "https://neapi.hoymiles.com:444/iam/pub/3/auth/pre-insp",
+        "https://neapi.hoymiles.com/iam/pub/3/auth/pre-insp\n",
+        "https://evil.example/iam/pub/3/auth/pre-insp?times=1",
+        "https://static.hoymiles.com/iam/pub/3/auth/pre-insp?times=1",
+        "http://neapi.hoymiles.com/iam/pub/3/auth/pre-insp?times=1",
+        "https://neapi.hoymiles.com:444/iam/pub/3/auth/pre-insp?times=1",
+        "https://neapi.hoymiles.com/iam/pub/3/auth/login?times=1",
+        "https://" + SECRET + "@neapi.hoymiles.com/iam/pub/3/auth/pre-insp?times=1",
+        PRE,
+    ],
+)
 async def test_untrusted_auth_target_is_never_contacted_or_logged(target, caplog):
     assert not trusted_auth_redirect(PRE, target)
     api = client_with(response(302, location=target))
@@ -124,8 +140,12 @@ async def test_non_auth_redirect_remains_blocked(caplog):
 
 
 @pytest.mark.parametrize("query", ["", "?times=1"])
-async def test_redirected_rate_limit_preserves_backoff_and_original_stage(query, caplog):
-    api = client_with(response(302, location=PRE.replace("euapi", "neapi") + query), response(429))
+async def test_redirected_rate_limit_preserves_backoff_and_original_stage(
+    query, caplog
+):
+    api = client_with(
+        response(302, location=PRE.replace("euapi", "neapi") + query), response(429)
+    )
     with pytest.raises(HoymilesRateLimitError):
         await api._json(PRE, {"u": SECRET})
     assert api._session.post.call_count == 2
@@ -136,7 +156,12 @@ async def test_redirected_rate_limit_preserves_backoff_and_original_stage(query,
 async def test_full_login_with_both_requests_redirected(caplog):
     api = client_with(
         response(302, location=PRE.replace("euapi", "neapi")),
-        response(data={"status": "0", "data": {"v": 3, "dc": 1, "a": "0123456789abcdef", "n": SECRET}}),
+        response(
+            data={
+                "status": "0",
+                "data": {"v": 3, "dc": 1, "a": "0123456789abcdef", "n": SECRET},
+            }
+        ),
         response(307, location=LOGIN.replace("euapi", "neapi")),
         response(data={"status": "0", "data": {"token": SECRET}}),
     )
@@ -171,12 +196,27 @@ def test_observed_browser_redirect_is_trusted():
     assert not trusted_auth_redirect(PRE + "?times=1", PRE.replace("euapi", "neapi"))
 
 
-@pytest.mark.parametrize("query", [
-    "times=0", "times=2", "times=-1", "times=01", "times=1.0", "times=",
-    "times", "Times=1", "times=%31", "t%69mes=1", "times=1&times=1",
-    "times=1&", "times=1;other=1", "times=1&token=" + SECRET,
-    "token=" + SECRET, "times=1#" + SECRET,
-])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "times=0",
+        "times=2",
+        "times=-1",
+        "times=01",
+        "times=1.0",
+        "times=",
+        "times",
+        "Times=1",
+        "times=%31",
+        "t%69mes=1",
+        "times=1&times=1",
+        "times=1&",
+        "times=1;other=1",
+        "times=1&token=" + SECRET,
+        "token=" + SECRET,
+        "times=1#" + SECRET,
+    ],
+)
 async def test_times_marker_does_not_allow_other_queries(query, caplog):
     target = PRE + "?" + query
     api = client_with(response(307, location=target))
@@ -193,14 +233,22 @@ async def test_times_marker_does_not_allow_other_queries(query, caplog):
 async def test_full_login_with_times_marker(version, caplog):
     api = client_with(
         response(307, location=PRE + "?times=1"),
-        response(data={"status": "0", "data": {"v": version, "dc": 1, "a": "0123456789abcdef", "n": SECRET}}),
+        response(
+            data={
+                "status": "0",
+                "data": {"v": version, "dc": 1, "a": "0123456789abcdef", "n": SECRET},
+            }
+        ),
         response(307, location=LOGIN + "?times=1"),
         response(data={"status": "0", "data": {"token": SECRET}}),
     )
     await api.async_login()
     assert api._token == SECRET
     assert [call.args[0] for call in api._session.post.call_args_list] == [
-        PRE, PRE + "?times=1", LOGIN, LOGIN + "?times=1",
+        PRE,
+        PRE + "?times=1",
+        LOGIN,
+        LOGIN + "?times=1",
     ]
     assert api.runtime.request.call_count == 4
     assert SECRET not in caplog.text
@@ -220,15 +268,31 @@ async def test_second_redirect_with_times_marker_is_still_blocked(caplog):
 
 @pytest.mark.parametrize("dc,host", [(0, "neapi"), (1, "euapi"), (4, "indapi")])
 @pytest.mark.parametrize("version", [1, 2, 3])
-async def test_account_selected_login_host_keeps_auth_transport_guards(dc, host, version, caplog):
+async def test_account_selected_login_host_keeps_auth_transport_guards(
+    dc, host, version, caplog
+):
     api = client_with(
-        response(data={"status": 0, "data": {"v": version, "dc": dc, "f": 0, "t": 159,
-                                              "a": "0123456789abcdef", "n": SECRET}}),
+        response(
+            data={
+                "status": 0,
+                "data": {
+                    "v": version,
+                    "dc": dc,
+                    "f": 0,
+                    "t": 159,
+                    "a": "0123456789abcdef",
+                    "n": SECRET,
+                },
+            }
+        ),
         response(data={"status": 0, "data": {"token": SECRET}}),
     )
     await api.async_login()
     calls = api._session.post.call_args_list
-    assert [call.args[0] for call in calls] == [PRE, f"https://{host}.hoymiles.com/iam/pub/3/auth/login"]
+    assert [call.args[0] for call in calls] == [
+        PRE,
+        f"https://{host}.hoymiles.com/iam/pub/3/auth/login",
+    ]
     assert api._cloud_stage(calls[1].args[0]) == "login"
     assert api.runtime.request.call_count == 2
     for call in calls:
@@ -243,12 +307,21 @@ async def test_account_selected_login_host_keeps_auth_transport_guards(dc, host,
 async def test_dc0_login_remains_limited_to_one_known_auth_redirect(caplog):
     ne_login = LOGIN.replace("euapi", "neapi")
     api = client_with(
-        response(data={"status": 0, "data": {"v": 3, "dc": 0, "a": "0123456789abcdef", "n": SECRET}}),
+        response(
+            data={
+                "status": 0,
+                "data": {"v": 3, "dc": 0, "a": "0123456789abcdef", "n": SECRET},
+            }
+        ),
         response(307, location=ne_login + "?times=1"),
         response(data={"status": 0, "data": {"token": SECRET}}),
     )
     await api.async_login()
-    assert [call.args[0] for call in api._session.post.call_args_list] == [PRE, ne_login, ne_login + "?times=1"]
+    assert [call.args[0] for call in api._session.post.call_args_list] == [
+        PRE,
+        ne_login,
+        ne_login + "?times=1",
+    ]
     assert api.runtime.request.call_count == 3
     for call in api._session.post.call_args_list:
         assert "Authorization" not in call.kwargs["headers"]
