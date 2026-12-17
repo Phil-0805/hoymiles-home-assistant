@@ -39,7 +39,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
     """Set up from a config entry."""
     domain_data = hass.data.setdefault(DOMAIN, {})
     pool = domain_data.setdefault("_accounts", AccountPool())
-    account_key, runtime = pool.acquire(entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
+    account_key, runtime = pool.acquire(
+        entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD]
+    )
     coordinator = None
     try:
         profile = entry.data.get(CONF_CLIENT_PROFILE, "home")
@@ -53,14 +55,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
         client = HoymilesHomeClient(
             async_get_clientsession(hass, verify_ssl=True),
             entry.data[CONF_USERNAME],
-            entry.data[CONF_PASSWORD], runtime=runtime,
+            entry.data[CONF_PASSWORD],
+            runtime=runtime,
             **client_options,
         )
-        station_timezone = await dt_util.async_get_time_zone(
-            entry.options.get(CONF_STATION_TIMEZONE) or hass.config.time_zone
-        ) or dt_util.get_default_time_zone()
+        station_timezone = (
+            await dt_util.async_get_time_zone(
+                entry.options.get(CONF_STATION_TIMEZONE) or hass.config.time_zone
+            )
+            or dt_util.get_default_time_zone()
+        )
         coordinator = HoymilesHomeCoordinator(
-            hass, client, entry.data[CONF_STATION_ID],
+            hass,
+            client,
+            entry.data[CONF_STATION_ID],
             battery_controls=entry.options.get(CONF_BATTERY_CONTROLS, False) is True,
             device_controls=entry.options.get(CONF_DEVICE_CONTROLS, False) is True,
             sleep_controls=entry.options.get(CONF_SLEEP_CONTROLS, False) is True,

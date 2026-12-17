@@ -30,8 +30,11 @@ class DeviceSettingsEntity(HoymilesEntity):
 
     @property
     def available(self):
-        return (super().available and self.controls_enabled
-                and self.manager.available(self.feature))
+        return (
+            super().available
+            and self.controls_enabled
+            and self.manager.available(self.feature)
+        )
 
     @property
     def values(self):

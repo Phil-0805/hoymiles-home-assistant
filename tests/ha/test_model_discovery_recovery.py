@@ -13,9 +13,13 @@ import pytest
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
-from custom_components.hoymiles_home.diagnostics import async_get_config_entry_diagnostics
+from custom_components.hoymiles_home.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
 from custom_components.hoymiles_home.errors import (
-    HoymilesAuthError, HoymilesConnectionError, HoymilesRateLimitError,
+    HoymilesAuthError,
+    HoymilesConnectionError,
+    HoymilesRateLimitError,
 )
 from custom_components.hoymiles_home.inverter import standalone_hms_target
 
@@ -34,19 +38,24 @@ def api_with(*responses):
     return api
 
 
-@pytest.mark.parametrize("detail,reason,retryable", [
-    (None, "empty_data", True),
-    ({}, "empty_data", True),
-    (RAW[0], "model_missing", True),
-    ({**MODEL, "id": "99"}, "invalid_identity_type", False),
-    ({**MODEL, "id": True}, "invalid_identity_type", False),
-    ({**MODEL, "id": 98}, "identity_mismatch", False),
-    ({**MODEL, "sn": "OTHER-PRIVATE"}, "serial_mismatch", False),
-    ({**RAW[0], "model_no": 123}, "invalid_model_type", False),
-    ({**RAW[0], "model_no": "UNRECOGNIZED-PRIVATE"}, "unsupported_model", False),
-    (json.dumps(MODEL), "unexpected_data_type", False),
-])
-async def test_rejection_reasons_do_not_relax_identity_or_model_checks(detail, reason, retryable):
+@pytest.mark.parametrize(
+    "detail,reason,retryable",
+    [
+        (None, "empty_data", True),
+        ({}, "empty_data", True),
+        (RAW[0], "model_missing", True),
+        ({**MODEL, "id": "99"}, "invalid_identity_type", False),
+        ({**MODEL, "id": True}, "invalid_identity_type", False),
+        ({**MODEL, "id": 98}, "identity_mismatch", False),
+        ({**MODEL, "sn": "OTHER-PRIVATE"}, "serial_mismatch", False),
+        ({**RAW[0], "model_no": 123}, "invalid_model_type", False),
+        ({**RAW[0], "model_no": "UNRECOGNIZED-PRIVATE"}, "unsupported_model", False),
+        (json.dumps(MODEL), "unexpected_data_type", False),
+    ],
+)
+async def test_rejection_reasons_do_not_relax_identity_or_model_checks(
+    detail, reason, retryable
+):
     api = api_with(envelope([]), envelope(detail))
     original = deepcopy(RAW)
     enriched = await api.async_enrich_inverters(123, original)
@@ -60,12 +69,15 @@ async def test_rejection_reasons_do_not_relax_identity_or_model_checks(detail, r
     assert enriched[0]["sn"] == "PRIVATE-SERIAL"
 
 
-@pytest.mark.parametrize("tree,reason", [
-    ([{**MODEL, "id": 100}], "candidate_missing"),
-    ([MODEL, {**MODEL, "model_no": "HMS-800-2WB"}], "ambiguous_candidate"),
-    (json.dumps([MODEL]), "unexpected_data_type"),
-    ([{**MODEL, "sn": "OTHER"}], "serial_mismatch"),
-])
+@pytest.mark.parametrize(
+    "tree,reason",
+    [
+        ([{**MODEL, "id": 100}], "candidate_missing"),
+        ([MODEL, {**MODEL, "model_no": "HMS-800-2WB"}], "ambiguous_candidate"),
+        (json.dumps([MODEL]), "unexpected_data_type"),
+        ([{**MODEL, "sn": "OTHER"}], "serial_mismatch"),
+    ],
+)
 async def test_web_candidate_failures_have_fixed_reasons(tree, reason):
     api = api_with(envelope(tree), envelope({}))
     enriched = await api.async_enrich_inverters(123, deepcopy(RAW))
@@ -73,25 +85,39 @@ async def test_web_candidate_failures_have_fixed_reasons(tree, reason):
     assert standalone_hms_target(RAW, enriched) is None
 
 
-@pytest.mark.parametrize("error,reason,retryable", [
-    (HoymilesConnectionError("PRIVATE"), "connection", True),
-    (CloudDiagnosticError("http_error", "PRIVATE"), "http_error", False),
-    (CloudDiagnosticError("redirect_rejected", "PRIVATE"), "redirect_rejected", False),
-    (CloudDiagnosticError("cloud_rejected", "PRIVATE"), "cloud_rejected", False),
-    (HoymilesAuthError("PRIVATE"), "authentication", False),
-    (HoymilesRateLimitError("PRIVATE", 3600), "rate_limited", False),
-])
-async def test_request_errors_preserve_pause_and_no_retry_policy(error, reason, retryable):
+@pytest.mark.parametrize(
+    "error,reason,retryable",
+    [
+        (HoymilesConnectionError("PRIVATE"), "connection", True),
+        (CloudDiagnosticError("http_error", "PRIVATE"), "http_error", False),
+        (
+            CloudDiagnosticError("redirect_rejected", "PRIVATE"),
+            "redirect_rejected",
+            False,
+        ),
+        (CloudDiagnosticError("cloud_rejected", "PRIVATE"), "cloud_rejected", False),
+        (HoymilesAuthError("PRIVATE"), "authentication", False),
+        (HoymilesRateLimitError("PRIVATE", 3600), "rate_limited", False),
+    ],
+)
+async def test_request_errors_preserve_pause_and_no_retry_policy(
+    error, reason, retryable
+):
     api = api_with(error, envelope({}))
     enriched = await api.async_enrich_inverters(123, deepcopy(RAW))
     discovery = enriched[0]["_model_discovery"]
     assert discovery["web_tree_reason"] == reason
     assert (discovery.get("retryable") is True) is retryable
-    assert api._json.await_count == (1 if isinstance(error, (HoymilesAuthError, HoymilesRateLimitError)) else 2)
+    assert api._json.await_count == (
+        1 if isinstance(error, (HoymilesAuthError, HoymilesRateLimitError)) else 2
+    )
 
 
 async def test_known_metadata_keeps_provenance_and_is_not_requested_again():
-    known = {**MODEL, "_model_discovery": {"result": "identified", "source": "web_tree"}}
+    known = {
+        **MODEL,
+        "_model_discovery": {"result": "identified", "source": "web_tree"},
+    }
     api = api_with(envelope([]), envelope({}))
     enriched = await api.async_enrich_inverters(123, [known, {"id": 100, "type": 3}])
     assert enriched[0] == known
@@ -106,8 +132,13 @@ def coordinator(hass, api):
     api.async_station_realtime = AsyncMock(return_value={})
     c = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True)
     # Isolate scheduling of unrelated readers. Recovery itself is the real API.
-    for manager in (c.battery_telemetry, c.module_polling, c.device_settings,
-                    c.cutoff_settings, c.output_settings):
+    for manager in (
+        c.battery_telemetry,
+        c.module_polling,
+        c.device_settings,
+        c.cutoff_settings,
+        c.output_settings,
+    ):
         manager.start = MagicMock()
     return c
 
@@ -117,7 +148,9 @@ async def update(c):
         c.data = await c._async_update_data()
 
 
-async def test_missing_startup_metadata_recovers_on_existing_tick_and_enables_original_target(hass):
+async def test_missing_startup_metadata_recovers_on_existing_tick_and_enables_original_target(
+    hass,
+):
     api = api_with(envelope([]), envelope({}), envelope([MODEL]))
     c = coordinator(hass, api)
     with freeze_time("2026-11-17 10:00:00+00:00") as clock:
@@ -147,7 +180,9 @@ async def test_missing_startup_metadata_recovers_on_existing_tick_and_enables_or
             await c.async_shutdown()
 
 
-async def test_recovery_is_capped_after_two_attempts_and_has_completion_based_delays(hass):
+async def test_recovery_is_capped_after_two_attempts_and_has_completion_based_delays(
+    hass,
+):
     api = api_with(*([envelope([]), envelope({})] * 3))
     c = coordinator(hass, api)
     with freeze_time("2026-11-17 10:00:00+00:00") as clock:
@@ -171,7 +206,9 @@ async def test_recovery_is_capped_after_two_attempts_and_has_completion_based_de
 
 
 @pytest.mark.parametrize("change", ["unload", "station", "tree", "inverter"])
-async def test_inflight_metadata_is_discarded_after_unload_or_target_change(hass, change):
+async def test_inflight_metadata_is_discarded_after_unload_or_target_change(
+    hass, change
+):
     api = api_with(envelope([MODEL]))
     c = coordinator(hass, api)
     c.device_tree = deepcopy(RAW)
@@ -213,7 +250,12 @@ async def test_recovery_diagnostics_export_only_allowlisted_reasons(hass):
         assert discovery["web_tree_reason"] == "empty_data"
         assert discovery["detail_reason"] == "serial_mismatch"
         serialized = json.dumps(result)
-        for private in ("PASSWORD", "PRIVATE-SERIAL", "PRIVATE-OTHER", "private@example.invalid"):
+        for private in (
+            "PASSWORD",
+            "PRIVATE-SERIAL",
+            "PRIVATE-OTHER",
+            "private@example.invalid",
+        ):
             assert private not in serialized
         enriched[0]["_model_discovery"]["detail_reason"] = "PRIVATE-OTHER"
         result = await async_get_config_entry_diagnostics(hass, entry)
@@ -278,18 +320,28 @@ async def test_next_recovery_delay_starts_after_request_finishes(hass):
             await c.async_shutdown()
 
 
-@pytest.mark.parametrize("error", [HoymilesAuthError("PRIVATE"), HoymilesRateLimitError("PRIVATE")])
-async def test_detail_auth_or_rate_failure_stops_remaining_optional_device_requests(error):
+@pytest.mark.parametrize(
+    "error", [HoymilesAuthError("PRIVATE"), HoymilesRateLimitError("PRIVATE")]
+)
+async def test_detail_auth_or_rate_failure_stops_remaining_optional_device_requests(
+    error,
+):
     api = api_with(envelope([]), error)
-    found = await api.async_enrich_inverters(123, [*deepcopy(RAW), {"id": 100, "type": 3}])
+    found = await api.async_enrich_inverters(
+        123, [*deepcopy(RAW), {"id": 100, "type": 3}]
+    )
     assert api._json.await_count == 2
     assert all(item["_model_discovery"].get("retryable") is not True for item in found)
 
 
-@pytest.mark.parametrize("error", [
-    HoymilesAuthError("PRIVATE"), HoymilesRateLimitError("PRIVATE"),
-    CloudDiagnosticError("http_error", "PRIVATE"),
-])
+@pytest.mark.parametrize(
+    "error",
+    [
+        HoymilesAuthError("PRIVATE"),
+        HoymilesRateLimitError("PRIVATE"),
+        CloudDiagnosticError("http_error", "PRIVATE"),
+    ],
+)
 async def test_nonrecoverable_errors_do_not_schedule_coordinator_recovery(hass, error):
     api = api_with(error, envelope({}))
     c = coordinator(hass, api)
@@ -314,21 +366,37 @@ async def test_timeout_is_bounded_recoverable_and_does_not_mutate_original():
 @pytest.mark.parametrize("discovery", ["PRIVATE", None, {"source": "PRIVATE"}])
 async def test_known_home_model_does_not_preserve_invalid_discovery_data(discovery):
     api = api_with()
-    found = await api.async_enrich_inverters(123, [{**MODEL, "_model_discovery": discovery}])
-    assert found[0]["_model_discovery"] == {"result": "identified", "source": "home_tree"}
+    found = await api.async_enrich_inverters(
+        123, [{**MODEL, "_model_discovery": discovery}]
+    )
+    assert found[0]["_model_discovery"] == {
+        "result": "identified",
+        "source": "home_tree",
+    }
     api._json.assert_not_awaited()
 
 
 async def test_recovery_only_requests_retryable_devices_on_mixed_installations(hass):
     api = api_with(envelope([]), envelope([MODEL]))
     c = coordinator(hass, api)
-    blocked = {"id": 100, "type": 3, "_model_discovery": {
-        "result": "unresolved", "source": "none", "detail_reason": "serial_mismatch",
-        "retryable": False,
-    }}
-    missing = {**deepcopy(RAW[0]), "_model_discovery": {
-        "result": "unresolved", "source": "none", "retryable": True,
-    }}
+    blocked = {
+        "id": 100,
+        "type": 3,
+        "_model_discovery": {
+            "result": "unresolved",
+            "source": "none",
+            "detail_reason": "serial_mismatch",
+            "retryable": False,
+        },
+    }
+    missing = {
+        **deepcopy(RAW[0]),
+        "_model_discovery": {
+            "result": "unresolved",
+            "source": "none",
+            "retryable": True,
+        },
+    }
     c.device_tree = [*deepcopy(RAW), {"id": 100, "type": 3}]
     c.inverters = [missing, deepcopy(blocked)]
     c._model_retry_count = 1
@@ -338,7 +406,9 @@ async def test_recovery_only_requests_retryable_devices_on_mixed_installations(h
     try:
         await c._async_enrich_inverter_models()
         api._json.assert_awaited_once_with(
-            "https://neapi.hoymiles.com/pvm/api/0/station/select_device_of_tree", {"id": 123})
+            "https://neapi.hoymiles.com/pvm/api/0/station/select_device_of_tree",
+            {"id": 123},
+        )
         assert c.inverters[0]["model_no"] == "HMS-2000-4WB"
         assert c.inverters[1] == blocked
         assert c._model_retry_at is None
@@ -367,7 +437,9 @@ def chart_sample(c, stamp, *, identity=99, progress=None):
 
 
 @pytest.mark.parametrize("channel", ["live", "chart"])
-async def test_inactive_startup_recovers_verified_model_after_real_measurements_return(hass, channel):
+async def test_inactive_startup_recovers_verified_model_after_real_measurements_return(
+    hass, channel
+):
     api = api_with(*([envelope([]), envelope({})] * 3), envelope([MODEL]))
     c = coordinator(hass, api)
     with freeze_time("2026-11-20 02:00:00+00:00") as clock:
@@ -397,8 +469,13 @@ async def test_inactive_startup_recovers_verified_model_after_real_measurements_
             await c.async_shutdown()
 
 
-@pytest.mark.parametrize("case", ["duplicate", "stale", "future", "other_device", "tree", "station", "unload"])
-async def test_old_unrelated_or_changed_context_chart_cannot_rearm_discovery(hass, case):
+@pytest.mark.parametrize(
+    "case",
+    ["duplicate", "stale", "future", "other_device", "tree", "station", "unload"],
+)
+async def test_old_unrelated_or_changed_context_chart_cannot_rearm_discovery(
+    hass, case
+):
     api = api_with(*([envelope([]), envelope({})] * 3))
     c = coordinator(hass, api)
     with freeze_time("2026-11-20 02:00:00+00:00") as clock:
@@ -427,7 +504,9 @@ async def test_old_unrelated_or_changed_context_chart_cannot_rearm_discovery(has
             await c.async_shutdown()
 
 
-async def test_activity_cycle_stays_capped_despite_live_flapping_and_chart_progress(hass):
+async def test_activity_cycle_stays_capped_despite_live_flapping_and_chart_progress(
+    hass,
+):
     api = api_with(*([envelope([]), envelope({})] * 5))
     c = coordinator(hass, api)
     with freeze_time("2026-11-20 02:00:00+00:00") as clock:
@@ -441,10 +520,14 @@ async def test_activity_cycle_stays_capped_despite_live_flapping_and_chart_progr
                 clock.move_to(deadline)
                 await update(c)
                 await c._model_recovery_task
-                assert c._model_retry_at == (deadline + timedelta(minutes=delay) if delay else None)
+                assert c._model_retry_at == (
+                    deadline + timedelta(minutes=delay) if delay else None
+                )
             assert c._model_retry_count == 4
             for _ in range(3):
-                api.async_live.side_effect = CloudDiagnosticError("missing_uri", "synthetic")
+                api.async_live.side_effect = CloudDiagnosticError(
+                    "missing_uri", "synthetic"
+                )
                 clock.tick(timedelta(hours=1))
                 await update(c)
                 chart_sample(c, datetime.now(UTC))
@@ -459,7 +542,9 @@ async def test_activity_cycle_stays_capped_despite_live_flapping_and_chart_progr
 
 
 @pytest.mark.parametrize("change", ["station", "tree", "inverter", "unload"])
-async def test_activity_read_uses_existing_inflight_identity_and_unload_guards(hass, change):
+async def test_activity_read_uses_existing_inflight_identity_and_unload_guards(
+    hass, change
+):
     api = api_with(*([envelope([]), envelope({})] * 3), envelope([MODEL]))
     c = coordinator(hass, api)
     with freeze_time("2026-11-20 02:00:00+00:00") as clock:
@@ -493,7 +578,9 @@ async def test_activity_read_uses_existing_inflight_identity_and_unload_guards(h
 
 
 @pytest.mark.parametrize("change", ["station", "tree", "nonretryable"])
-async def test_armed_activity_cycle_cannot_read_a_replacement_or_nonretryable_target(hass, change):
+async def test_armed_activity_cycle_cannot_read_a_replacement_or_nonretryable_target(
+    hass, change
+):
     api = api_with(*([envelope([]), envelope({})] * 3))
     c = coordinator(hass, api)
     with freeze_time("2026-11-20 02:00:00+00:00") as clock:
@@ -519,7 +606,9 @@ async def test_armed_activity_cycle_cannot_read_a_replacement_or_nonretryable_ta
             await c.async_shutdown()
 
 
-async def test_activity_diagnostics_are_bounded_and_do_not_export_internal_context(hass):
+async def test_activity_diagnostics_are_bounded_and_do_not_export_internal_context(
+    hass,
+):
     api = api_with(*([envelope([]), envelope({})] * 3))
     c = coordinator(hass, api)
     entry = SimpleNamespace(entry_id="synthetic", data={})

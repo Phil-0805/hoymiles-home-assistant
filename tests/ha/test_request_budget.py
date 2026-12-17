@@ -9,8 +9,15 @@ import pytest
 from aiohttp import ClientResponseError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
-from custom_components.hoymiles_home.cloud_runtime import AccountPool, AccountRuntime, retry_delay
-from custom_components.hoymiles_home.errors import HoymilesConnectionError, HoymilesRateLimitError
+from custom_components.hoymiles_home.cloud_runtime import (
+    AccountPool,
+    AccountRuntime,
+    retry_delay,
+)
+from custom_components.hoymiles_home.errors import (
+    HoymilesConnectionError,
+    HoymilesRateLimitError,
+)
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.button import HoymilesRefreshBatterySettingsButton
 from homeassistant.exceptions import HomeAssistantError
@@ -34,11 +41,16 @@ def test_identical_accounts_share_budget_until_last_entry_unloads():
 
 async def test_multiple_station_clients_share_one_login():
     runtime = AccountRuntime()
-    clients = [HoymilesHomeClient(MagicMock(), "test@example.com", "secret", runtime) for _ in range(3)]
+    clients = [
+        HoymilesHomeClient(MagicMock(), "test@example.com", "secret", runtime)
+        for _ in range(3)
+    ]
+
     async def login():
         await asyncio.sleep(0)
         runtime.token = "TOKEN"
         runtime.token_expires = datetime.now(UTC) + timedelta(hours=1)
+
     method = AsyncMock(side_effect=login)
     for client in clients:
         client._async_login_unlocked = method
@@ -54,9 +66,11 @@ async def test_budget_spaces_starts_and_limits_concurrency():
     clock = [100.0]
     original_sleep = asyncio.sleep
     starts, active, peak = [], 0, 0
+
     async def sleep(delay):
         clock[0] += delay
         await original_sleep(0)
+
     async def request():
         nonlocal active, peak
         async with runtime.request():
@@ -65,7 +79,17 @@ async def test_budget_spaces_starts_and_limits_concurrency():
             peak = max(peak, active)
             await original_sleep(0)
             active -= 1
-    with patch("custom_components.hoymiles_home.cloud_runtime.monotonic", side_effect=lambda: clock[0]), patch("custom_components.hoymiles_home.cloud_runtime.asyncio.sleep", side_effect=sleep):
+
+    with (
+        patch(
+            "custom_components.hoymiles_home.cloud_runtime.monotonic",
+            side_effect=lambda: clock[0],
+        ),
+        patch(
+            "custom_components.hoymiles_home.cloud_runtime.asyncio.sleep",
+            side_effect=sleep,
+        ),
+    ):
         await asyncio.gather(*(request() for _ in range(8)))
     assert all(b - a >= 1 for a, b in zip(starts, starts[1:]))
     assert peak <= 2
@@ -77,7 +101,9 @@ async def test_server_limit_pauses_other_station_before_http_request():
     two = HoymilesHomeClient(MagicMock(), "test@example.com", "secret", runtime)
     response = MagicMock(status=429)
     response.raise_for_status.side_effect = ClientResponseError(
-        SimpleNamespace(real_url="https://neapi.hoymiles.com/test"), (), status=429,
+        SimpleNamespace(real_url="https://neapi.hoymiles.com/test"),
+        (),
+        status=429,
         headers={"Retry-After": "120"},
     )
     one._session.post.return_value.__aenter__.return_value = response
@@ -102,12 +128,15 @@ async def test_button_cooldown_avoids_additional_cloud_reads(hass):
     await coordinator.async_shutdown()
 
 
-@pytest.mark.parametrize("result", [
-    HoymilesConnectionError("synthetic read failure"),
-    HoymilesRateLimitError("synthetic rate limit", 120),
-    TimeoutError(),
-    {"readable": False, "error": "synthetic unreadable result"},
-])
+@pytest.mark.parametrize(
+    "result",
+    [
+        HoymilesConnectionError("synthetic read failure"),
+        HoymilesRateLimitError("synthetic rate limit", 120),
+        TimeoutError(),
+        {"readable": False, "error": "synthetic unreadable result"},
+    ],
+)
 async def test_manual_battery_refresh_reports_a_failed_read(hass, result):
     api = AsyncMock()
     if isinstance(result, Exception):
@@ -129,7 +158,9 @@ async def test_manual_battery_refresh_reports_a_failed_read(hass, result):
 
 
 @pytest.mark.parametrize("profile", ["installer", "enduser"])
-async def test_home_battery_refresh_is_unavailable_for_monitoring_profiles(hass, profile):
+async def test_home_battery_refresh_is_unavailable_for_monitoring_profiles(
+    hass, profile
+):
     api = AsyncMock(profile=profile, supports_home_features=False)
     coordinator = HoymilesHomeCoordinator(hass, api, 123)
     entry = SimpleNamespace(entry_id="test", data={"station_id": 123})
@@ -150,15 +181,23 @@ def test_retry_after_http_date_and_bad_values(freezer):
 
 @pytest.mark.parametrize("constructor_failure", [False, True])
 async def test_failed_setup_releases_shared_account(hass, constructor_failure):
-    entry = MockConfigEntry(domain=DOMAIN, data={"username": "test@example.com", "password": "secret", "station_id": 123})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"username": "test@example.com", "password": "secret", "station_id": 123},
+    )
     entry.add_to_hass(hass)
     coordinator = SimpleNamespace(
         async_initialize=AsyncMock(),
-        async_config_entry_first_refresh=AsyncMock(side_effect=RuntimeError("failed setup")),
+        async_config_entry_first_refresh=AsyncMock(
+            side_effect=RuntimeError("failed setup")
+        ),
         async_shutdown=AsyncMock(),
     )
-    with patch("custom_components.hoymiles_home.HoymilesHomeCoordinator", return_value=coordinator,
-               side_effect=RuntimeError("failed constructor") if constructor_failure else None):
+    with patch(
+        "custom_components.hoymiles_home.HoymilesHomeCoordinator",
+        return_value=coordinator,
+        side_effect=RuntimeError("failed constructor") if constructor_failure else None,
+    ):
         with pytest.raises(RuntimeError):
             await real_setup_entry(hass, entry)
     assert not hass.data[DOMAIN]["_accounts"]._accounts
@@ -168,9 +207,14 @@ async def test_failed_setup_releases_shared_account(hass, constructor_failure):
 
 
 async def test_reload_replaces_entry_runtime_and_keeps_entity_ids(hass):
-    entry = MockConfigEntry(domain=DOMAIN, data={
-        "username": "test@example.invalid", "password": "synthetic", "station_id": 123,
-    })
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "username": "test@example.invalid",
+            "password": "synthetic",
+            "station_id": 123,
+        },
+    )
     entry.add_to_hass(hass)
     api = AsyncMock(profile="home", supports_home_features=True)
     api.async_live.return_value = {"con": 1, "power": {"pv": 123}, "dly": 3000}
@@ -179,7 +223,9 @@ async def test_reload_replaces_entry_runtime_and_keeps_entity_ids(hass):
     api.async_battery_settings.return_value = {"readable": True}
     api.async_battery_temperatures.return_value = {}
     with (
-        patch("custom_components.hoymiles_home.async_setup_entry", new=real_setup_entry),
+        patch(
+            "custom_components.hoymiles_home.async_setup_entry", new=real_setup_entry
+        ),
         patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api),
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)

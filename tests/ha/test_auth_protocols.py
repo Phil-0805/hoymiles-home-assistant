@@ -19,21 +19,36 @@ def client(challenge, password="password", result=None):
     api = HoymilesHomeClient(MagicMock(), ACCOUNT, password)
     if isinstance(challenge, dict):
         challenge = {"dc": 1, **challenge}
-    api._json = AsyncMock(side_effect=[
-        {"status": 0, "data": challenge},
-        result or {"status": 0, "data": {"token": TOKEN}},
-    ])
+    api._json = AsyncMock(
+        side_effect=[
+            {"status": 0, "data": challenge},
+            result or {"status": 0, "data": {"token": TOKEN}},
+        ]
+    )
     return api
 
 
 @pytest.mark.parametrize("version", [1, 2, "1", "2"])
-@pytest.mark.parametrize("password,expected", [
-    ("password", "5f4dcc3b5aa765d61d8327deb882cf99.XohImNooBHFR0OVvjcYpJ3NgPQ1qq73WKhHvch0VQtg="),
-    (" pässwörd🔋 ", "fd87faa579d0b4c1e62eabe310d57681.XGow/uOl5i/Ia6uNBOUjxEXqDyOwxkqOS0UStMQ6Y1g="),
-])
-async def test_legacy_matches_independent_node_crypto_vectors(version, password, expected):
+@pytest.mark.parametrize(
+    "password,expected",
+    [
+        (
+            "password",
+            "5f4dcc3b5aa765d61d8327deb882cf99.XohImNooBHFR0OVvjcYpJ3NgPQ1qq73WKhHvch0VQtg=",
+        ),
+        (
+            " pässwörd🔋 ",
+            "fd87faa579d0b4c1e62eabe310d57681.XGow/uOl5i/Ia6uNBOUjxEXqDyOwxkqOS0UStMQ6Y1g=",
+        ),
+    ],
+)
+async def test_legacy_matches_independent_node_crypto_vectors(
+    version, password, expected
+):
     api = client({"v": version, "a": SALT, "n": NONCE}, password)
-    with patch("custom_components.hoymiles_home.api.asyncio.to_thread", new=AsyncMock()) as worker:
+    with patch(
+        "custom_components.hoymiles_home.api.asyncio.to_thread", new=AsyncMock()
+    ) as worker:
         await api.async_login()
     worker.assert_not_awaited()
     assert api._json.await_count == 2
@@ -44,12 +59,26 @@ async def test_legacy_matches_independent_node_crypto_vectors(version, password,
 @pytest.mark.parametrize("version", [3, "3"])
 async def test_v3_keeps_app_argon2_parameters_and_utf8(version):
     api = client({"v": version, "a": SALT, "n": NONCE}, " pässwörd🔋 ")
-    with patch("custom_components.hoymiles_home.api.asyncio.to_thread", new=AsyncMock(return_value=b"hash")) as worker:
+    with patch(
+        "custom_components.hoymiles_home.api.asyncio.to_thread",
+        new=AsyncMock(return_value=b"hash"),
+    ) as worker:
         await api.async_login()
     worker.assert_awaited_once_with(
-        hash_secret_raw, " pässwörd🔋 ".encode(), bytes.fromhex(SALT), 3, 32768, 1, 32, Type.ID,
+        hash_secret_raw,
+        " pässwörd🔋 ".encode(),
+        bytes.fromhex(SALT),
+        3,
+        32768,
+        1,
+        32,
+        Type.ID,
     )
-    assert api._json.await_args.args[1] == {"u": ACCOUNT, "ch": b"hash".hex(), "n": NONCE}
+    assert api._json.await_args.args[1] == {
+        "u": ACCOUNT,
+        "ch": b"hash".hex(),
+        "n": NONCE,
+    }
 
 
 @pytest.mark.parametrize("challenge", [None, [], "private"])
@@ -61,7 +90,9 @@ async def test_invalid_challenge_shape_stops_before_login(challenge, caplog):
     assert "private" not in caplog.text
 
 
-@pytest.mark.parametrize("version", [None, 0, -1, 4, True, 3.0, "03", "3.0", "PRIVATE_VERSION"])
+@pytest.mark.parametrize(
+    "version", [None, 0, -1, 4, True, 3.0, "03", "3.0", "PRIVATE_VERSION"]
+)
 async def test_unknown_or_missing_version_never_guesses_an_algorithm(version, caplog):
     api = client({"v": version, "a": SALT, "n": NONCE})
     with pytest.raises(CloudDiagnosticError, match="Unsupported"):
@@ -74,10 +105,17 @@ async def test_unknown_or_missing_version_never_guesses_an_algorithm(version, ca
 
 @pytest.mark.parametrize("version", [1, 2, 3])
 @pytest.mark.parametrize("dc", [0, 1, 4])
-async def test_cloud_rejection_does_not_retry_with_another_protocol_or_host(version, dc):
-    api = client({"v": version, "dc": dc, "a": SALT, "n": NONCE}, result={
-        "status": 1, "message": "login failed", "data": "PRIVATE_RESPONSE",
-    })
+async def test_cloud_rejection_does_not_retry_with_another_protocol_or_host(
+    version, dc
+):
+    api = client(
+        {"v": version, "dc": dc, "a": SALT, "n": NONCE},
+        result={
+            "status": 1,
+            "message": "login failed",
+            "data": "PRIVATE_RESPONSE",
+        },
+    )
     with pytest.raises(HoymilesAuthError):
         await api.async_login()
     assert api._json.await_count == 2
@@ -91,7 +129,9 @@ async def test_legacy_missing_nonce_matches_app_json_omission(version):
     assert "n" not in api._json.await_args.args[1]
 
 
-@pytest.mark.parametrize("updates", [{"a": None}, {"a": "not hex"}, {"n": None}, {"n": True}, {"n": ""}])
+@pytest.mark.parametrize(
+    "updates", [{"a": None}, {"a": "not hex"}, {"n": None}, {"n": True}, {"n": ""}]
+)
 async def test_invalid_v3_challenge_is_not_downgraded(updates):
     api = client({"v": 3, "a": SALT, "n": NONCE, **updates})
     with pytest.raises(HoymilesAuthError):
@@ -102,19 +142,30 @@ async def test_invalid_v3_challenge_is_not_downgraded(updates):
 def test_auth_failure_diagnostics_only_add_a_known_version(caplog):
     api = client({"v": 1})
     api._auth_version = 1
-    api._cloud_report("login", "cloud_rejected", {"status": 1, "data": NONCE, "message": TOKEN})
+    api._cloud_report(
+        "login", "cloud_rejected", {"status": 1, "data": NONCE, "message": TOKEN}
+    )
     assert "auth_version=1" in caplog.text
-    assert NONCE not in caplog.text and TOKEN not in caplog.text and ACCOUNT not in caplog.text
+    assert (
+        NONCE not in caplog.text
+        and TOKEN not in caplog.text
+        and ACCOUNT not in caplog.text
+    )
 
 
 @pytest.mark.parametrize("dc,host", [("0", "neapi"), ("1", "euapi"), ("4", "indapi")])
 async def test_app_integer_dc_strings_select_only_explicit_known_hosts(dc, host):
     api = client({"v": 3, "dc": dc, "a": SALT, "n": NONCE})
     await api.async_login()
-    assert api._json.await_args.args[0] == f"https://{host}.hoymiles.com/iam/pub/3/auth/login"
+    assert (
+        api._json.await_args.args[0]
+        == f"https://{host}.hoymiles.com/iam/pub/3/auth/login"
+    )
 
 
-@pytest.mark.parametrize("dc", [None, True, False, 0.0, 1.0, 2, 3, 41, -1, "00", "0.0", "PRIVATE_REGION", {}])
+@pytest.mark.parametrize(
+    "dc", [None, True, False, 0.0, 1.0, 2, 3, 41, -1, "00", "0.0", "PRIVATE_REGION", {}]
+)
 async def test_missing_invalid_or_unknown_dc_stops_before_login(dc, caplog):
     api = client({"v": 3, "dc": dc, "a": SALT, "n": NONCE})
     with pytest.raises(CloudDiagnosticError, match="authentication region"):

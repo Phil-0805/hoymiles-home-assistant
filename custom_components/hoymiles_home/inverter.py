@@ -14,14 +14,34 @@ _HMS_MODEL = re.compile(r"\bHMS-\d+(?:DW|W)?-([124])(?:WB|T)\b", re.IGNORECASE)
 # Model/port recognition does not extend the HMS-only control target below.
 _HMT_MODEL = re.compile(r"\bHMT-(?:1800|2250)-(6)T\b", re.IGNORECASE)
 
-MODEL_DISCOVERY_REASONS = frozenset({
-    "empty_data", "unexpected_data_type", "candidate_missing", "ambiguous_candidate",
-    "invalid_identity_type", "identity_mismatch", "serial_mismatch", "model_missing",
-    "invalid_model_type", "unsupported_model", "authentication", "rate_limited",
-    "connection", "timeout", "transport_error", "http_error", "cloud_rejected",
-    "redirect_rejected", "invalid_json", "unexpected_response", "session_expired",
-    "client_update_required", "home_app_required", "unexpected_error",
-})
+MODEL_DISCOVERY_REASONS = frozenset(
+    {
+        "empty_data",
+        "unexpected_data_type",
+        "candidate_missing",
+        "ambiguous_candidate",
+        "invalid_identity_type",
+        "identity_mismatch",
+        "serial_mismatch",
+        "model_missing",
+        "invalid_model_type",
+        "unsupported_model",
+        "authentication",
+        "rate_limited",
+        "connection",
+        "timeout",
+        "transport_error",
+        "http_error",
+        "cloud_rejected",
+        "redirect_rejected",
+        "invalid_json",
+        "unexpected_response",
+        "session_expired",
+        "client_update_required",
+        "home_app_required",
+        "unexpected_error",
+    }
+)
 
 
 def model_metadata_reason(candidate: Any, original: dict[str, Any]) -> str | None:
@@ -39,11 +59,18 @@ def model_metadata_reason(candidate: Any, original: dict[str, Any]) -> str | Non
         return "serial_mismatch"
     if inverter_model(candidate) != "Hoymiles microinverter":
         return None
-    fields = [candidate[key] for key in ("model_no", "model", "model_name", "name")
-              if key in candidate and candidate[key] not in (None, "")]
+    fields = [
+        candidate[key]
+        for key in ("model_no", "model", "model_name", "name")
+        if key in candidate and candidate[key] not in (None, "")
+    ]
     if not fields:
         return "model_missing"
-    return "unsupported_model" if any(isinstance(value, str) for value in fields) else "invalid_model_type"
+    return (
+        "unsupported_model"
+        if any(isinstance(value, str) for value in fields)
+        else "invalid_model_type"
+    )
 
 
 def inverter_model(inverter: dict[str, Any]) -> str:
@@ -83,9 +110,13 @@ def pv_only_topology(tree: Any) -> bool:
             if not isinstance(node, dict):
                 return False
             kind, identity = node.get("type"), node.get("id")
-            if (type(kind) is not int or kind not in (1, 2, 3)
-                    or type(identity) is not int or identity <= 0
-                    or (kind, identity) in identities):
+            if (
+                type(kind) is not int
+                or kind not in (1, 2, 3)
+                or type(identity) is not int
+                or identity <= 0
+                or (kind, identity) in identities
+            ):
                 return False
             identities.add((kind, identity))
             inverters += kind == 3
@@ -104,7 +135,9 @@ def pv_only_topology(tree: Any) -> bool:
     return not storage(tree) and visit(tree) and inverters > 0
 
 
-def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | None, str]:
+def standalone_hms_assessment(
+    tree: Any, enriched: Any = None
+) -> tuple[dict | None, str]:
     """Recognize one explicit HMS with optional DTU/repeater nodes.
 
     Unknown, empty, malformed and mixed trees retain the existing battery path.
@@ -124,17 +157,30 @@ def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | N
         if not isinstance(enriched, list):
             reason = "missing_model_metadata"
             return None
-        candidates = [item for item in enriched if isinstance(item, dict)
-                      and type(item.get("id")) is int and item["id"] == node["id"]]
+        candidates = [
+            item
+            for item in enriched
+            if isinstance(item, dict)
+            and type(item.get("id")) is int
+            and item["id"] == node["id"]
+        ]
         if len(candidates) != 1:
-            reason = "missing_model_metadata" if not candidates else "ambiguous_model_metadata"
+            reason = (
+                "missing_model_metadata"
+                if not candidates
+                else "ambiguous_model_metadata"
+            )
             return None
         candidate = candidates[0]
         discovery = candidate.get("_model_discovery")
-        if (type(candidate.get("type")) is not int or candidate["type"] != 3
-                or candidate.get("sn") != node.get("sn")
-                or not isinstance(discovery, dict) or discovery.get("result") != "identified"
-                or discovery.get("source") not in {"web_tree", "micro_detail"}):
+        if (
+            type(candidate.get("type")) is not int
+            or candidate["type"] != 3
+            or candidate.get("sn") != node.get("sn")
+            or not isinstance(discovery, dict)
+            or discovery.get("result") != "identified"
+            or discovery.get("source") not in {"web_tree", "micro_detail"}
+        ):
             reason = "unverified_model_metadata"
             return None
         model = inverter_model(candidate)
@@ -143,7 +189,9 @@ def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | N
 
     def has_storage(value):
         if isinstance(value, dict):
-            return value.get("type") == 12 or any(has_storage(child) for child in value.values())
+            return value.get("type") == 12 or any(
+                has_storage(child) for child in value.values()
+            )
         return isinstance(value, list) and any(has_storage(child) for child in value)
 
     def visit(nodes):
@@ -189,4 +237,7 @@ def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | N
         return None, reason
     if len(inverters) != 1:
         return None, "no_inverter" if not inverters else "multiple_inverters"
-    return {"inverter": inverters[0], "devices": tuple(sorted(identities))}, "recognized"
+    return {
+        "inverter": inverters[0],
+        "devices": tuple(sorted(identities)),
+    }, "recognized"

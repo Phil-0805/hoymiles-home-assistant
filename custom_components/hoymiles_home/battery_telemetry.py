@@ -19,7 +19,9 @@ def parse_battery_temperatures(payload):
         if not isinstance(item, dict):
             return
         serial = item.get("sn")
-        if not isinstance(serial, str) or not re.fullmatch(r"[0-9A-Fa-f]{12,24}", serial):
+        if not isinstance(serial, str) or not re.fullmatch(
+            r"[0-9A-Fa-f]{12,24}", serial
+        ):
             return
         serial = serial.upper()
         if serial == parent:
@@ -38,7 +40,9 @@ def parse_battery_temperatures(payload):
         for pack in packs:
             add(pack, serial)
         if len(result) > 128:
-            raise HoymilesConnectionError("Battery temperature response exceeds device limit")
+            raise HoymilesConnectionError(
+                "Battery temperature response exceeds device limit"
+            )
 
     for item in payload:
         add(item)
@@ -61,12 +65,17 @@ class BatteryTelemetryPoller:
             return None
         if self.task is None or self.task.done():
             self.next_allowed = datetime.now(UTC) + MODULE_INTERVAL
-            self.task = self.hass.async_create_background_task(self._async_poll(), "hoymiles_home battery temperatures")
+            self.task = self.hass.async_create_background_task(
+                self._async_poll(), "hoymiles_home battery temperatures"
+            )
         return self.task
 
     def is_fresh(self, serial):
         stamp = self.updated.get(serial)
-        return stamp is not None and timedelta(0) <= datetime.now(UTC) - stamp <= MODULE_INTERVAL * 2
+        return (
+            stamp is not None
+            and timedelta(0) <= datetime.now(UTC) - stamp <= MODULE_INTERVAL * 2
+        )
 
     async def _async_poll(self):
         try:
@@ -80,9 +89,16 @@ class BatteryTelemetryPoller:
                 if record["temperature"] is not None:
                     self.values[serial] = record
                     self.updated[serial] = now
-            self.status = "readable" if any(record["temperature"] is not None for record in records.values()) else "no_data"
+            self.status = (
+                "readable"
+                if any(record["temperature"] is not None for record in records.values())
+                else "no_data"
+            )
         except HoymilesRateLimitError as err:
-            self.next_allowed = max(self.next_allowed, datetime.now(UTC) + timedelta(seconds=err.retry_after))
+            self.next_allowed = max(
+                self.next_allowed,
+                datetime.now(UTC) + timedelta(seconds=err.retry_after),
+            )
             self.status = "rate_limited"
         except (HoymilesAuthError, HoymilesConnectionError, TimeoutError):
             self.status = "unavailable"

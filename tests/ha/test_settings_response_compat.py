@@ -8,9 +8,19 @@ import pytest
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
-from custom_components.hoymiles_home.device_settings import parse_cutoffs, parse_heating, parse_lighting
-from custom_components.hoymiles_home.diagnostics import _cutoff_diagnostics, _device_settings_diagnostics
-from custom_components.hoymiles_home.errors import HoymilesConnectionError, HoymilesSettingsError
+from custom_components.hoymiles_home.device_settings import (
+    parse_cutoffs,
+    parse_heating,
+    parse_lighting,
+)
+from custom_components.hoymiles_home.diagnostics import (
+    _cutoff_diagnostics,
+    _device_settings_diagnostics,
+)
+from custom_components.hoymiles_home.errors import (
+    HoymilesConnectionError,
+    HoymilesSettingsError,
+)
 
 TARGET = {"dev_sn": "ABCDEF000001", "dtu_sn": "ABCDEF000002"}
 TREE = [{"type": 12, "sn": TARGET["dev_sn"], "dtu_sn": TARGET["dtu_sn"]}]
@@ -27,7 +37,10 @@ def test_integer_response_strings_follow_android_parsing():
     assert raw["ldb"] == "128"  # Caller input remains untouched.
 
 
-@pytest.mark.parametrize("value", [True, False, 12.0, "12.0", " 12", "12 ", "+12", "1e1", "１２", "000000000012"])
+@pytest.mark.parametrize(
+    "value",
+    [True, False, 12.0, "12.0", " 12", "12 ", "+12", "1e1", "１２", "000000000012"],
+)
 def test_response_compatibility_does_not_accept_arbitrary_coercion(value):
     with pytest.raises(HoymilesConnectionError):
         parse_cutoffs({"sl": value, "sh": 100})
@@ -59,7 +72,9 @@ async def test_mixed_numeric_response_types_confirm_one_write(hass):
     ]
     with patch("custom_components.hoymiles_home.device_settings.READBACK_ATTEMPTS", 1):
         await manager.async_set_lighting({"ldb": 255})
-    api.async_write_light_display_settings.assert_awaited_once_with(123, TARGET, {**RAW, "ldb": 255})
+    api.async_write_light_display_settings.assert_awaited_once_with(
+        123, TARGET, {**RAW, "ldb": 255}
+    )
     assert manager.available("lighting")
     await coordinator.async_shutdown()
 
@@ -76,9 +91,13 @@ async def test_cutoff_failure_reports_only_field_types_and_clears_on_recovery(ha
         api.async_cutoff_settings.side_effect = error
     await manager._async_refresh()
     diag = _cutoff_diagnostics(manager)
-    assert diag["last_error"] == {"reason": "invalid_cutoffs", "response_shape": {
-        "type": "object", "field_types": {"sh": "integer", "sl": "string"},
-    }}
+    assert diag["last_error"] == {
+        "reason": "invalid_cutoffs",
+        "response_shape": {
+            "type": "object",
+            "field_types": {"sh": "integer", "sl": "string"},
+        },
+    }
     assert diag["target_selected"] is True
     assert "SENSITIVE" not in json.dumps(diag)
     assert TARGET["dev_sn"] not in json.dumps(diag)
@@ -95,7 +114,9 @@ async def test_cloud_command_failure_is_distinct_from_parsing_failure(hass):
     coordinator = HoymilesHomeCoordinator(hass, api, 123, device_controls=True)
     coordinator.device_tree = deepcopy(TREE)
     api.async_heating_settings.return_value = {"enable": 1}
-    api.async_light_display_settings.side_effect = HoymilesSettingsError("command_failed", "fixed message")
+    api.async_light_display_settings.side_effect = HoymilesSettingsError(
+        "command_failed", "fixed message"
+    )
     await coordinator.device_settings._async_refresh()
     diag = _device_settings_diagnostics(coordinator.device_settings)
     assert diag["heating"]["status"] == "readable"

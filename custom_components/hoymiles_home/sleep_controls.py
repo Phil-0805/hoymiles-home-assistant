@@ -26,16 +26,21 @@ def assess_sleep_target(tree, station_id):
         node = pending.pop()
         if not isinstance(node, dict):
             return None, "invalid_tree"
-        if any(key in node and (type(node[key]) is not int or node[key] != station_id)
-               for key in ("sid", "station_id")):
+        if any(
+            key in node and (type(node[key]) is not int or node[key] != station_id)
+            for key in ("sid", "station_id")
+        ):
             return None, "station_mismatch"
         if "type" in node and type(node["type"]) is not int:
             return None, "invalid_device_type"
         if node.get("type") == 12:
             serial = node.get("sn")
-            if (not isinstance(serial, str)
-                    or not re.fullmatch(r"[0-9A-Fa-f]{12,24}", serial)
-                    or len(set(serial.lower())) == 1 and serial[0].lower() in "0f"):
+            if (
+                not isinstance(serial, str)
+                or not re.fullmatch(r"[0-9A-Fa-f]{12,24}", serial)
+                or len(set(serial.lower())) == 1
+                and serial[0].lower() in "0f"
+            ):
                 return None, "invalid_controller_address"
             ambiguous |= target is not None
             target = serial
@@ -85,14 +90,23 @@ class BatterySleepControls:
     async def async_command(self, sleep):
         c = self.coordinator
         if type(sleep) is not bool or not self.available:
-            raise HoymilesSettingsError("no_unique_target", "Battery sleep/wake is not enabled for one controller")
+            raise HoymilesSettingsError(
+                "no_unique_target",
+                "Battery sleep/wake is not enabled for one controller",
+            )
         station_id, tree = c.station_id, deepcopy(c.device_tree)
         serial = sleep_target(tree, station_id)
 
         def guard():
-            if (not self.available or c.station_id != station_id or c.device_tree != tree
-                    or sleep_target(c.device_tree, c.station_id) != serial):
-                raise HoymilesSettingsError("no_unique_target", "Battery command permission or target changed")
+            if (
+                not self.available
+                or c.station_id != station_id
+                or c.device_tree != tree
+                or sleep_target(c.device_tree, c.station_id) != serial
+            ):
+                raise HoymilesSettingsError(
+                    "no_unique_target", "Battery command permission or target changed"
+                )
 
         task = asyncio.current_task()
         self.tasks.add(task)
@@ -104,7 +118,10 @@ class BatterySleepControls:
                 fresh_tree = await c.client.async_device_tree(station_id)
                 guard()
                 if sleep_target(fresh_tree, station_id) != serial:
-                    raise HoymilesSettingsError("no_unique_target", "Fresh battery controller identity was not confirmed")
+                    raise HoymilesSettingsError(
+                        "no_unique_target",
+                        "Fresh battery controller identity was not confirmed",
+                    )
                 await c.client.async_battery_sleep_command(serial, sleep, guard=guard)
                 guard()
         except TimeoutError:

@@ -29,10 +29,16 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities([HoymilesBatteryModeSelect(coordinator, entry)])
     if coordinator.device_controls:
-        async_add_entities([
-            HoymilesOffDelaySelect(coordinator, entry, "display_off_delay_preset", "sot"),
-            HoymilesOffDelaySelect(coordinator, entry, "strip_off_delay_preset", "slot"),
-        ])
+        async_add_entities(
+            [
+                HoymilesOffDelaySelect(
+                    coordinator, entry, "display_off_delay_preset", "sot"
+                ),
+                HoymilesOffDelaySelect(
+                    coordinator, entry, "strip_off_delay_preset", "slot"
+                ),
+            ]
+        )
 
 
 class HoymilesBatteryModeSelect(HoymilesEntity, SelectEntity):
@@ -56,8 +62,12 @@ class HoymilesBatteryModeSelect(HoymilesEntity, SelectEntity):
         # Show the reported current mode even if its plan cannot be resent.
         # Command validation continues to use only writable_modes().
         mode = settings.get("mode")
-        if (settings.get("request_method") == "station_action_83"
-                and settings.get("readable") is True and type(mode) is int and mode in (1, 8)):
+        if (
+            settings.get("request_method") == "station_action_83"
+            and settings.get("readable") is True
+            and type(mode) is int
+            and mode in (1, 8)
+        ):
             options[BATTERY_MODE_NAMES[mode]] = mode
         return options
 
@@ -68,7 +78,8 @@ class HoymilesBatteryModeSelect(HoymilesEntity, SelectEntity):
             and self.coordinator.battery_controls
             and self.coordinator.battery_settings.get("readable") is True
             and self.coordinator.battery_settings.get("writable") is True
-            and self.coordinator.battery_settings.get("mode") in self._mode_options().values()
+            and self.coordinator.battery_settings.get("mode")
+            in self._mode_options().values()
             and bool(writable_modes(self.coordinator.battery_settings))
         )
 
@@ -85,10 +96,13 @@ class HoymilesBatteryModeSelect(HoymilesEntity, SelectEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        return {"mode_change_available": self.available and any(
-            mode != self.coordinator.battery_settings.get("mode")
-            for mode in writable_modes(self.coordinator.battery_settings)
-        )}
+        return {
+            "mode_change_available": self.available
+            and any(
+                mode != self.coordinator.battery_settings.get("mode")
+                for mode in writable_modes(self.coordinator.battery_settings)
+            )
+        }
 
     async def async_select_option(self, option: str) -> None:
         mode = self._mode_options().get(option)
@@ -110,8 +124,13 @@ class HoymilesBatteryModeSelect(HoymilesEntity, SelectEntity):
             ) from err
 
 
-OFF_DELAY_OPTIONS = {"one_minute": 60, "five_minutes": 300, "fifteen_minutes": 900,
-                     "one_hour": 3600, "never": OFF_DELAY_NEVER}
+OFF_DELAY_OPTIONS = {
+    "one_minute": 60,
+    "five_minutes": 300,
+    "fifteen_minutes": 900,
+    "one_hour": 3600,
+    "never": OFF_DELAY_NEVER,
+}
 
 
 class HoymilesOffDelaySelect(DeviceSettingsEntity, SelectEntity):
@@ -128,7 +147,10 @@ class HoymilesOffDelaySelect(DeviceSettingsEntity, SelectEntity):
     @property
     def options(self):
         options = list(OFF_DELAY_OPTIONS)
-        if self.field in self.values and self.values[self.field] not in OFF_DELAY_OPTIONS.values():
+        if (
+            self.field in self.values
+            and self.values[self.field] not in OFF_DELAY_OPTIONS.values()
+        ):
             options.append("custom")
         return options
 
@@ -137,17 +159,25 @@ class HoymilesOffDelaySelect(DeviceSettingsEntity, SelectEntity):
         value = self.values.get(self.field)
         if value is None:
             return None
-        return next((key for key, raw in OFF_DELAY_OPTIONS.items() if raw == value), "custom")
+        return next(
+            (key for key, raw in OFF_DELAY_OPTIONS.items() if raw == value), "custom"
+        )
 
     @property
     def extra_state_attributes(self):
         value = self.values.get(self.field)
-        return {"delay_seconds": None if value == OFF_DELAY_NEVER else value,
-                "automatic_off": None if value is None else value != OFF_DELAY_NEVER}
+        return {
+            "delay_seconds": None if value == OFF_DELAY_NEVER else value,
+            "automatic_off": None if value is None else value != OFF_DELAY_NEVER,
+        }
 
     async def async_select_option(self, option):
         if option == "custom" and self.current_option == "custom":
             return  # Retain a duration set through the existing seconds number.
         if option not in OFF_DELAY_OPTIONS:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_off_delay_preset")
-        await self._async_change(self.manager.async_set_lighting({self.field: OFF_DELAY_OPTIONS[option]}))
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="invalid_off_delay_preset"
+            )
+        await self._async_change(
+            self.manager.async_set_lighting({self.field: OFF_DELAY_OPTIONS[option]})
+        )

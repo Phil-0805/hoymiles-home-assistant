@@ -14,23 +14,27 @@ from .errors import HoymilesError
 PARALLEL_UPDATES = 0
 
 
-async def async_setup_entry(hass, entry: HoymilesConfigEntry, async_add_entities) -> None:
+async def async_setup_entry(
+    hass, entry: HoymilesConfigEntry, async_add_entities
+) -> None:
     coordinator = entry.runtime_data
-    async_add_entities([
-        HoymilesRefreshBatterySettingsButton(coordinator, entry)
-    ])
+    async_add_entities([HoymilesRefreshBatterySettingsButton(coordinator, entry)])
     if coordinator.device_controls:
         async_add_entities([HoymilesRefreshDeviceSettingsButton(coordinator, entry)])
     if coordinator.sleep_controls:
-        async_add_entities([
-            HoymilesBatterySleepButton(coordinator, entry, sleep=False),
-            HoymilesBatterySleepButton(coordinator, entry, sleep=True),
-        ])
+        async_add_entities(
+            [
+                HoymilesBatterySleepButton(coordinator, entry, sleep=False),
+                HoymilesBatterySleepButton(coordinator, entry, sleep=True),
+            ]
+        )
     if coordinator.battery_controls:
-        async_add_entities([
-            HoymilesRefreshCutoffSettingsButton(coordinator, entry),
-            HoymilesRefreshOutputPowerButton(coordinator, entry),
-        ])
+        async_add_entities(
+            [
+                HoymilesRefreshCutoffSettingsButton(coordinator, entry),
+                HoymilesRefreshOutputPowerButton(coordinator, entry),
+            ]
+        )
 
 
 class HoymilesBatterySleepButton(HoymilesEntity, ButtonEntity):
@@ -57,7 +61,8 @@ class HoymilesBatterySleepButton(HoymilesEntity, ButtonEntity):
             await self.coordinator.battery_sleep.async_command(self.sleep)
         except HoymilesError as err:
             raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="battery_sleep_command_failed",
+                translation_domain=DOMAIN,
+                translation_key="battery_sleep_command_failed",
             ) from err
 
 
@@ -79,15 +84,21 @@ class HoymilesRefreshBatterySettingsButton(HoymilesEntity, ButtonEntity):
             refreshed = await self.coordinator.async_refresh_battery_settings()
         except HoymilesError as err:
             raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="battery_settings_refresh_failed",
+                translation_domain=DOMAIN,
+                translation_key="battery_settings_refresh_failed",
             ) from err
         if not refreshed:
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_refresh_wait")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="settings_refresh_wait"
+            )
 
     @property
     def available(self) -> bool:
-        return (super().available and self.coordinator.home_features
-                and self.coordinator.battery_reads_applicable)
+        return (
+            super().available
+            and self.coordinator.home_features
+            and self.coordinator.battery_reads_applicable
+        )
 
 
 class HoymilesRefreshDeviceSettingsButton(DeviceSettingsEntity, ButtonEntity):
@@ -99,23 +110,32 @@ class HoymilesRefreshDeviceSettingsButton(DeviceSettingsEntity, ButtonEntity):
 
     @property
     def available(self):
-        return (self.coordinator.last_update_success and self.controls_enabled
-                and self.manager.enabled and not self.manager.stopped)
+        return (
+            self.coordinator.last_update_success
+            and self.controls_enabled
+            and self.manager.enabled
+            and not self.manager.stopped
+        )
 
     async def async_press(self):
         try:
             refreshed = await self.manager.async_refresh()
         except HoymilesError as err:
             raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="device_settings_refresh_failed",
+                translation_domain=DOMAIN,
+                translation_key="device_settings_refresh_failed",
             ) from err
         if not refreshed:
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="settings_refresh_wait")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="settings_refresh_wait"
+            )
 
 
 class HoymilesRefreshCutoffSettingsButton(HoymilesRefreshDeviceSettingsButton):
     def __init__(self, coordinator, entry):
-        DeviceSettingsEntity.__init__(self, coordinator, entry, "refresh_battery_cutoffs", "cutoffs")
+        DeviceSettingsEntity.__init__(
+            self, coordinator, entry, "refresh_battery_cutoffs", "cutoffs"
+        )
 
     @property
     def manager(self):
@@ -124,7 +144,9 @@ class HoymilesRefreshCutoffSettingsButton(HoymilesRefreshDeviceSettingsButton):
 
 class HoymilesRefreshOutputPowerButton(HoymilesRefreshCutoffSettingsButton):
     def __init__(self, coordinator, entry):
-        DeviceSettingsEntity.__init__(self, coordinator, entry, "refresh_output_power", "output_power")
+        DeviceSettingsEntity.__init__(
+            self, coordinator, entry, "refresh_output_power", "output_power"
+        )
 
     @property
     def manager(self):

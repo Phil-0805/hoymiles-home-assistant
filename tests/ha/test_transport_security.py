@@ -9,7 +9,11 @@ from aiohttp import ClientResponseError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
-from custom_components.hoymiles_home.errors import HoymilesAuthError, HoymilesConnectionError, HoymilesRateLimitError
+from custom_components.hoymiles_home.errors import (
+    HoymilesAuthError,
+    HoymilesConnectionError,
+    HoymilesRateLimitError,
+)
 
 
 async def test_ha_session_verifies_certificates_and_hostname(hass):
@@ -21,7 +25,14 @@ async def test_ha_session_verifies_certificates_and_hostname(hass):
 
 
 @pytest.mark.parametrize("method", ["_json", "_async_binary_data"])
-@pytest.mark.parametrize("url", ["http://neapi.hoymiles.com/live", "https://evil.example/live", "https://neapi.hoymiles.com/\nlive"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://neapi.hoymiles.com/live",
+        "https://evil.example/live",
+        "https://neapi.hoymiles.com/\nlive",
+    ],
+)
 async def test_untrusted_requests_never_reach_session(method, url):
     session = MagicMock()
     client = HoymilesHomeClient(session, "test@example.com", "secret")
@@ -49,13 +60,20 @@ async def test_redirect_response_is_rejected_without_following(method):
 async def test_chart_http_rejections_stop_before_reading_response(status):
     response = MagicMock(status=status)
     response.raise_for_status.side_effect = ClientResponseError(
-        None, (), status=status, headers={"Retry-After": "120"},
+        None,
+        (),
+        status=status,
+        headers={"Retry-After": "120"},
     )
     session = MagicMock()
     session.post.return_value.__aenter__.return_value = response
     client = HoymilesHomeClient(session, "example@example.invalid", "synthetic")
     client._token_expires = datetime.now(UTC) + timedelta(hours=1)
-    expected = {401: HoymilesAuthError, 429: HoymilesRateLimitError, 503: HoymilesConnectionError}[status]
+    expected = {
+        401: HoymilesAuthError,
+        429: HoymilesRateLimitError,
+        503: HoymilesConnectionError,
+    }[status]
     url = "https://neapi.hoymiles.com/chart"
     with pytest.raises(expected):
         await client._async_binary_data(url, {})
@@ -65,16 +83,23 @@ async def test_chart_http_rejections_stop_before_reading_response(status):
     elif status == 429:
         with pytest.raises(HoymilesRateLimitError):
             async with client.runtime.request():
-                pytest.fail("A rate-limited account should not enter the request budget")
+                pytest.fail(
+                    "A rate-limited account should not enter the request budget"
+                )
     assert session.post.call_count == 1
 
 
-@pytest.mark.parametrize("payload,match", [
-    (b'{"status":0,"data":[]}', "no chart data"),
-    (b"{invalid", "Invalid chart error response"),
-    (b"x" * 65, "exceeds size limit"),
-])
-async def test_chart_stream_rejects_error_documents_and_oversized_data(monkeypatch, payload, match):
+@pytest.mark.parametrize(
+    "payload,match",
+    [
+        (b'{"status":0,"data":[]}', "no chart data"),
+        (b"{invalid", "Invalid chart error response"),
+        (b"x" * 65, "exceeds size limit"),
+    ],
+)
+async def test_chart_stream_rejects_error_documents_and_oversized_data(
+    monkeypatch, payload, match
+):
     monkeypatch.setattr("custom_components.hoymiles_home.api.MAX_MODULE_BYTES", 64)
     response = MagicMock(status=200)
 

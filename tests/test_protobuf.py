@@ -47,18 +47,28 @@ class TestChartDecoder(unittest.TestCase):
             series = length_field(1, b"MODULE_POWER") + length_field(
                 2, struct.pack("<ff", 100, value)
             )
-            self.assertEqual(protobuf.latest_values(length_field(2, series)), {"MODULE_POWER": None})
+            self.assertEqual(
+                protobuf.latest_values(length_field(2, series)), {"MODULE_POWER": None}
+            )
 
     def test_wrong_device_or_port_is_not_routed_to_requested_input(self):
         def series(device, port, value):
-            return length_field(2, b"".join((
-                length_field(1, b"MODULE_POWER"),
-                length_field(2, struct.pack("<f", value)),
-                varint(3 << 3) + varint(device),
-                varint(4 << 3) + varint(port),
-            )))
+            return length_field(
+                2,
+                b"".join(
+                    (
+                        length_field(1, b"MODULE_POWER"),
+                        length_field(2, struct.pack("<f", value)),
+                        varint(3 << 3) + varint(device),
+                        varint(4 << 3) + varint(port),
+                    )
+                ),
+            )
+
         chart = series(99, 1, 42) + series(98, 1, 900) + series(99, 2, 800)
-        self.assertEqual(protobuf.latest_values(chart, device_id=99, port=1), {"MODULE_POWER": 42})
+        self.assertEqual(
+            protobuf.latest_values(chart, device_id=99, port=1), {"MODULE_POWER": 42}
+        )
 
     def test_rejects_zero_field_number(self):
         with self.assertRaises(protobuf.ProtobufDecodeError):
@@ -73,7 +83,10 @@ class TestChartDecoder(unittest.TestCase):
             "misaligned packed float": length_field(2, length_field(2, b"xyz")),
         }
         for reason, payload in invalid_cases.items():
-            with self.subTest(reason=reason), self.assertRaises(protobuf.ProtobufDecodeError):
+            with (
+                self.subTest(reason=reason),
+                self.assertRaises(protobuf.ProtobufDecodeError),
+            ):
                 protobuf.decode_line_chart(payload)
 
     def test_keeps_single_float_and_skips_unknown_fixed64_field(self):
@@ -90,9 +103,16 @@ class TestChartDecoder(unittest.TestCase):
         with self.assertRaises(protobuf.ProtobufDecodeError) as oversized:
             protobuf.latest_module_samples(label * 10001, device_id=1, port=1)
         self.assertEqual(oversized.exception.reason, "oversized_axis")
-        series = length_field(1, b"MODULE_POWER") + length_field(2, struct.pack("<f", 42))
+        series = length_field(1, b"MODULE_POWER") + length_field(
+            2, struct.pack("<f", 42)
+        )
         with self.assertRaises(protobuf.ProtobufDecodeError) as invalid:
-            protobuf.latest_module_samples(label + length_field(2, series), device_id=1, port=1, latest_time="24:00")
+            protobuf.latest_module_samples(
+                label + length_field(2, series),
+                device_id=1,
+                port=1,
+                latest_time="24:00",
+            )
         self.assertEqual(invalid.exception.reason, "invalid_cutoff")
 
 
