@@ -2,8 +2,8 @@
 
 [Architecture overview](architecture.md) · [C4 diagrams](architecture-c4.md)
 
-**Implemented** records behavior present in the b16 baseline and documents it
-retrospectively. **Proposed** records an option for maintainer review. When a
+**Implemented** records behavior present in the code.
+**Proposed** records an option for maintainer review. When a
 proposal is agreed, capture the decision and its trade-off here and update the
 relevant diagram as part of the implementation.
 
@@ -75,27 +75,26 @@ can leave the outcome unknown. A local lock cannot rule out app edits.
 
 ## ADR-004 · Extract the Home command protocol
 
-**Status** · Proposed for maintainer review
+**Status** · Implemented for charge/discharge cutoffs after v0.6.2b18
 
 **Context.** Finding and changing Home command routes currently requires
 reading `api.py` alongside station discovery, login, telemetry and HTTP
 transport. Feature managers already own setting locks, permission checks,
 preflight and readback.
 
-**Proposal.** Extract Home-specific command request construction, job status
-decoding and bounded polling into a focused module. Start with one complete
-feature path, such as charge/discharge cutoffs. Keep the existing transport as
-the one place for auth, budgets, redirects and response limits. Keep lock
-ownership and fresh readback with the feature owner. Preserve existing client
-entry points during the extraction so callers can move only when that improves
-readability.
+**Decision.** `home_commands.py` builds and interprets action-1537 cutoff
+requests and owns bounded mobile station status polling. The cloud client
+supplies submission and polling through its existing entry points. That
+transport applies authentication, account pacing and permission and target
+guards. Both HTTP bodies and embedded payloads use the bounds in
+`cloud_json.py`. `DeviceSettings` owns the lock, fresh preflight and readback.
 
 **Alternatives and consequences.** Keeping the methods in `api.py` avoids a
 module boundary but keeps unrelated paths in one large file. Splitting into
 three full profile clients would change more call sites and add a common
-transport abstraction without clarifying the Home feature workflow. The proposed
-small extraction adds a module but should keep an ordinary call easy to follow.
-Review the first feature before expanding the pattern.
+transport abstraction without clarifying the Home feature workflow. The
+extraction adds one step from the client entry point to the command module and
+keeps command status decoding together for all mobile station setting jobs.
 
 **Acceptance criteria.**
 
@@ -105,3 +104,6 @@ Review the first feature before expanding the pattern.
   target checks and error behavior, including no repeated writes.
 - Monitoring profiles retain their read-only route restrictions. Entity IDs,
   stored options, polling and account pacing retain their current behavior.
+
+[Command protocol](../custom_components/hoymiles_home/home_commands.py) ·
+[Cutoff transport and control tests](../tests/ha/test_app_cutoffs.py)

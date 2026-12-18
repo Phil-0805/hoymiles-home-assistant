@@ -1,6 +1,6 @@
 # C4 diagrams
 
-These views describe [the architecture in v0.6.2b16](architecture.md).
+These views describe [the current architecture](architecture.md).
 Boxes name the runtime or code responsibility. Arrows name the interaction
 initiated by the source. The [C4 model](https://c4model.com/diagrams) uses
 increasing levels of detail to show the same system.
@@ -57,6 +57,7 @@ flowchart TB
         pollers["Background telemetry<br/>module_polling.py · battery_telemetry.py"]
         settings["Home settings and command managers<br/>device_settings.py · output_power.py · sleep_controls.py"]
         api["Cloud client and station protocol selection<br/>api.py"]
+        commands["Home cutoff protocol and station job polling<br/>home_commands.py"]
         enduser["Enduser payload normalization<br/>enduser.py"]
         transport["Account session, pacing and cloud diagnostics<br/>cloud_runtime.py · cloud_logging.py · security.py"]
 
@@ -70,6 +71,7 @@ flowchart TB
         coordinator -->|"Reads Live and totals, handles mode and reserve"| api
         pollers -->|"Reads charts and battery temperatures"| api
         settings -->|"Reads settings and sends eligible commands"| api
+        api -->|"Runs cutoff commands and mobile station status polling"| commands
         api -->|"Normalizes Enduser Live and totals"| enduser
         api -->|"Uses request budget, validation and diagnostics"| transport
     end
@@ -101,16 +103,24 @@ sequenceDiagram
         Cloud-->>API: Return the URI
     end
     API->>Cloud: Fetch Live using the selected profile
-    Cloud-->>API: Return the live sample
+    Cloud-->>API: Return Live data or an Enduser wait reply
     opt Enduser profile
         API->>API: Normalize classification-specific payload
     end
-    API-->>Coord: Return usable telemetry
-    Coord->>Coord: Update daily energy and schedule slower reads
+    alt Usable sample
+        API-->>Coord: Return Live telemetry
+        Coord->>Coord: Update daily energy and schedule the next Live request
+    else Enduser wait without measurements
+        API-->>Coord: Return the wait interval and keep the Live URI
+        Coord->>Coord: Honor the Live deadline and reset energy sample history
+    end
+    Coord->>Coord: Check when station totals and background reads are due
     Coord-->>HA: Notify listeners of updated station state
 ```
 
 For partial startup, see [the recovery flow](setup-without-live-uri.md).
+Coordinator updates during an active wait check totals and background reads
+until the next Live request is due. See [request timing](api-request-timing.md).
 
 ## Runtime settings change
 

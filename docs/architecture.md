@@ -1,7 +1,8 @@
 # Hoymiles Home architecture
 
-Baseline: `v0.6.2b16`. This page describes the implementation. Proposed
-changes and their review criteria live in the [decision records](architecture-decisions.md).
+This page describes the `v0.6.2b18` baseline and the subsequent cutoff protocol
+extraction. The [decision records](architecture-decisions.md) explain the
+design choices and review criteria.
 
 ## 1. Introduction and goals
 
@@ -60,8 +61,8 @@ connection to the station. See the [C4 context and deployment boundaries](archit
   point without tracing several forwarding layers.
 
 See [ADR-001](architecture-decisions.md#adr-001--select-the-station-protocol-at-client-creation)
-for the current design and [ADR-004](architecture-decisions.md#adr-004--extract-the-home-command-protocol)
-for the proposed next extraction.
+for profile selection and [ADR-004](architecture-decisions.md#adr-004--extract-the-home-command-protocol)
+for the cutoff protocol boundary.
 
 ## 5. Building block view
 
@@ -73,6 +74,7 @@ areas fit into Home Assistant Core.
 | Setup and lifecycle | [`config_flow.py`](../custom_components/hoymiles_home/config_flow.py), [`__init__.py`](../custom_components/hoymiles_home/__init__.py) | Select and verify account and station, construct the coordinator, register platforms and release resources on unload |
 | Station orchestration | [`coordinator.py`](../custom_components/hoymiles_home/coordinator.py) | Poll Live and station totals, schedule slower reads, calculate daily totals with `energy.py` and own the operating-mode/reserve workflow |
 | Cloud and profile protocols | [`api.py`](../custom_components/hoymiles_home/api.py), [`cloud_runtime.py`](../custom_components/hoymiles_home/cloud_runtime.py), [`enduser.py`](../custom_components/hoymiles_home/enduser.py) | Select routes, keep auth sessions and pace cloud requests. `enduser.py` normalizes Enduser payloads |
+| Home mobile commands | [`home_commands.py`](../custom_components/hoymiles_home/home_commands.py) | Build and interpret cutoff commands and poll mobile station setting jobs through the client |
 | Background telemetry | [`module_polling.py`](../custom_components/hoymiles_home/module_polling.py), [`battery_telemetry.py`](../custom_components/hoymiles_home/battery_telemetry.py), [`inverter.py`](../custom_components/hoymiles_home/inverter.py) | Poll charts and temperatures where applicable, track freshness and identify device topology |
 | Settings and commands | [`device_settings.py`](../custom_components/hoymiles_home/device_settings.py), [`output_power.py`](../custom_components/hoymiles_home/output_power.py), [`sleep_controls.py`](../custom_components/hoymiles_home/sleep_controls.py), [`battery.py`](../custom_components/hoymiles_home/battery.py) | Manage heating, light/display, cutoffs, output and sleep/wake. `battery.py` supplies mode and reserve parsing and validation |
 | HA entities and diagnostics | [`sensor.py`](../custom_components/hoymiles_home/sensor.py), [`entity.py`](../custom_components/hoymiles_home/entity.py), [`diagnostics.py`](../custom_components/hoymiles_home/diagnostics.py), [`device_migration.py`](../custom_components/hoymiles_home/device_migration.py) and the other entity platforms | Map data and controls to HA entities, preserve registry identities and export allowlisted diagnostics |
@@ -91,6 +93,8 @@ recovery path. [Partial startup](setup-without-live-uri.md)
 caches the Live URI with bounded recovery, and Enduser data is normalized before
 it reaches the coordinator. HA entities read the resulting data. Station totals,
 charts, temperatures and settings have their own schedule and freshness rules.
+During an Enduser wait without measurements, the coordinator keeps the Live
+deadline while continuing to check when totals and background work are due.
 [Live refresh sequence](architecture-c4.md#runtime-live-refresh)
 
 **Home control.** The feature owner checks permissions and the target before
@@ -135,7 +139,8 @@ for the exact version and commit. [Packaging](release-packaging.md) ·
 - **Compatibility.** Keep capability checks and availability at the feature
   boundary. Preserve entity identities, saved options and storage format during
   refactors unless a documented migration is required.
-- **Tests.** Use `python -m unittest discover -s tests -v` and
+- **Checks.** CI checks Python syntax, unused imports and undefined names in
+  the integration. Use `python -m unittest discover -s tests -v` and
   `python scripts/run_ha_tests.py` after installing the test requirements and
   target Core. The runner contains a narrow fixture import adapter for Core
   2026.11. The optional [Node-RED comparison](../scripts/compare_nodered_reference.py)
@@ -144,9 +149,9 @@ for the exact version and commit. [Packaging](release-packaging.md) ·
 ## 9. Architecture decisions
 
 The [ADR log](architecture-decisions.md) records context, options and consequences
-for the profile boundary, account runtime and write lifecycle. It also contains
-the proposal to extract Home command transport. When a change alters a boundary
-or invariant, update the affected diagram and record the rationale in the same PR.
+for the profile boundary, account runtime, write lifecycle and cutoff command
+protocol. When a change alters a boundary or invariant, update the affected
+diagram and record the rationale in the same PR.
 
 ## 10. Quality scenarios
 
@@ -163,10 +168,9 @@ or invariant, update the affected diagram and record the rationale in the same P
   physical effect, and a checked model or account does not prove wider support.
 - Locks serialize related HA work. A simultaneous change in the vendor app can
   still race a read and write because the cloud offers no atomic update here.
-- `api.py` still combines shared transport with Home command protocols, and the
-  coordinator still owns some operating-mode and energy state. Start with one
-  coherent boundary and check the existing call sequence before expanding the
-  refactor. [ADR-004](architecture-decisions.md#adr-004--extract-the-home-command-protocol)
+- Additional Home command payloads live in `api.py`, and the coordinator owns
+  some operating-mode and energy state. Evaluate further extractions around
+  concrete feature paths. [ADR-004](architecture-decisions.md#adr-004--extract-the-home-command-protocol)
 
 ## 12. Glossary
 

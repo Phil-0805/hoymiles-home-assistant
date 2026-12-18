@@ -4,12 +4,17 @@ import asyncio
 from copy import deepcopy
 import json
 from types import SimpleNamespace
-from unittest.mock import ANY, AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, Mock, call, patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
+from custom_components.hoymiles_home.const import (
+    STATION_SETTING_READ_URL,
+    STATION_SETTING_STATUS_URL,
+    STATION_SETTING_WRITE_URL,
+)
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.device_settings import light_target, parse_cutoffs
 from custom_components.hoymiles_home.diagnostics import _cutoff_diagnostics
@@ -212,23 +217,50 @@ async def test_entities_have_separate_ids_limits_permission_and_safe_diagnostics
 async def test_exact_mobile_station_transport_with_device_addressing(write):
     api = HoymilesHomeClient(AsyncMock(), "test@example.com", "synthetic")
     api.async_ensure_login = AsyncMock()
-    api._json = AsyncMock(return_value={"status": 0, "data": "job"})
-    api._async_poll_station_setting_job = AsyncMock(
-        return_value={"code": 0, "data": json.dumps({"sl": 20, "sh": 90})}
+    settings = {"sl": 20, "sh": 90}
+    api._json = AsyncMock(
+        side_effect=[
+            {"status": 0, "data": "job"},
+            {"status": 0, "data": {"code": "2"}},
+            {
+                "status": 0,
+                "data": json.dumps({"code": "0", "data": json.dumps(settings)}),
+            },
+        ]
     )
-    if write:
-        await api.async_write_cutoff_settings(TARGET, {"sl": 20, "sh": 90})
-    else:
-        assert await api.async_cutoff_settings(TARGET) == {"sl": 20, "sh": 90}
-    url, payload = api._json.await_args.args
-    assert url.endswith("/station_ctl/" + ("write_c" if write else "read_c"))
-    assert payload == {
-        "action": 1537,
-        **TARGET,
-        "data": {"sl": 20, "sh": 90} if write else {},
-    }
-    assert "sid" not in payload["data"]
-    api._async_poll_station_setting_job.assert_awaited_once_with("job")
+    guard = Mock() if write else None
+    with patch(
+        "custom_components.hoymiles_home.home_commands.asyncio.sleep", new=AsyncMock()
+    ):
+        if write:
+            await api.async_write_cutoff_settings(TARGET, settings, guard=guard)
+        else:
+            assert await api.async_cutoff_settings(TARGET) == settings
+    api.async_ensure_login.assert_awaited_once()
+    assert api._json.await_args_list == [
+        call(
+            STATION_SETTING_WRITE_URL if write else STATION_SETTING_READ_URL,
+            {"action": 1537, **TARGET, "data": settings if write else {}},
+            guard=guard,
+        ),
+        call(STATION_SETTING_STATUS_URL, {"id": "job"}),
+        call(STATION_SETTING_STATUS_URL, {"id": "job"}),
+    ]
+
+
+@pytest.mark.parametrize("profile", ["installer", "enduser"])
+@pytest.mark.parametrize("write", [False, True])
+async def test_cutoff_commands_stay_blocked_for_monitoring_profiles(profile, write):
+    session = Mock()
+    api = HoymilesHomeClient(session, "test@example.invalid", "synthetic", profile=profile)
+    api.async_ensure_login = AsyncMock()
+    with pytest.raises(HoymilesConnectionError) as error:
+        if write:
+            await api.async_write_cutoff_settings(TARGET, {"sl": 20, "sh": 90})
+        else:
+            await api.async_cutoff_settings(TARGET)
+    assert error.value.reason == "unsupported_profile_operation"
+    session.post.assert_not_called()
 
 
 @pytest.mark.parametrize("code", [True, 1, 2, None])
