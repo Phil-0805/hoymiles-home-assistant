@@ -80,7 +80,7 @@ can leave the outcome unknown. A local lock cannot rule out app edits.
 
 ## ADR-004 · Extract the Home command protocol
 
-**Status** · Implemented for charge/discharge cutoffs after v0.6.2b18
+**Status** · Implemented for charge/discharge cutoffs and output power after v0.6.2b18
 
 **Context.** Finding and changing Home command routes currently requires
 reading `api.py` alongside station discovery, login, telemetry and HTTP
@@ -88,7 +88,8 @@ transport. Feature managers already own setting locks, permission checks,
 preflight and readback.
 
 **Decision.** `home_commands.py` builds and interprets action-1537 cutoff
-requests and owns bounded mobile station status polling. The cloud client
+requests and action-84/1532 output power requests. The two features share
+mobile command ID validation and bounded status polling. The cloud client
 supplies submission and polling through its existing entry points. That
 transport applies authentication, account pacing and permission and target
 guards. Both HTTP bodies and embedded payloads use the bounds in

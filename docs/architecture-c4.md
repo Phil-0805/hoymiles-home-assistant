@@ -57,7 +57,7 @@ flowchart TB
         pollers["Background telemetry<br/>module_polling.py · battery_telemetry.py"]
         settings["Home settings and command managers<br/>device_settings.py · output_power.py · sleep_controls.py"]
         api["Cloud client and station protocol selection<br/>api.py"]
-        commands["Home cutoff protocol and station job polling<br/>home_commands.py"]
+        commands["Home cutoffs, output power and station job polling<br/>home_commands.py"]
         live["Live response interpretation<br/>live_payload.py"]
         enduser["Enduser payload normalization<br/>enduser.py"]
         transport["Account session, pacing and cloud diagnostics<br/>cloud_runtime.py · cloud_logging.py · security.py"]
@@ -72,7 +72,7 @@ flowchart TB
         coordinator -->|"Reads Live and totals, handles mode and reserve"| api
         pollers -->|"Reads charts and battery temperatures"| api
         settings -->|"Reads settings and sends eligible commands"| api
-        api -->|"Runs cutoff commands and mobile station status polling"| commands
+        api -->|"Runs cutoff and output commands and polls station status"| commands
         api -->|"Interprets each Live response"| live
         api -->|"Normalizes Enduser device trees and totals"| enduser
         live -->|"Normalizes Enduser measurements"| enduser

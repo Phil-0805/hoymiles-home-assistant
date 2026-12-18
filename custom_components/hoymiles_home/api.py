@@ -20,12 +20,6 @@ from .device_settings import (
     parse_heating,
     parse_lighting,
 )
-from .output_power import (
-    output_phases,
-    output_write_data,
-    parse_output_settings,
-    validate_output_settings,
-)
 from .battery import (
     BatterySettingsError,
     battery_setting_targets,
@@ -76,6 +70,8 @@ from .cloud_runtime import AccountRuntime, retry_delay
 from .home_commands import (
     async_cutoff_command,
     async_poll_station_setting_job,
+    async_read_output_power,
+    async_write_output_power,
     device_setting_address,
 )
 from .enduser import (
@@ -1633,57 +1629,23 @@ class HoymilesHomeClient:
         )
 
     async def async_output_power_settings(self, station_id):
-        """Select the output action only from an explicit phase response."""
-        await self.async_ensure_login()
-        phases = self._unwrap(
-            await self._json(
-                f"{DATA_BASE_URL}/pvmc/api/0/station/phase/type_s_c",
-                {"sid": station_id},
-            )
+        return await async_read_output_power(
+            self._async_submit_station_setting,
+            self._async_poll_station_setting_job,
+            station_id,
         )
-        phases = output_phases(phases)
-        action = 1532 if phases else 84
-        # Both app and web read action 1532 with sid only; type=0 belongs
-        # exclusively to the output write, not the settings read.
-        result = await self._async_output_power_action(station_id, action, {})
-        if isinstance(result, str):
-            try:
-                result = decode_json(result)
-            except HoymilesConnectionError:
-                raise HoymilesSettingsError(
-                    "invalid_json", "Invalid output power JSON"
-                ) from None
-        return parse_output_settings(result, phases)
 
     async def async_write_output_power_settings(
         self, station_id, settings, value, *, guard=None
     ):
-        settings = validate_output_settings(settings)
-        data = output_write_data(settings, value)
-        await self._async_output_power_action(
-            station_id, settings["action"], data, write=True, guard=guard
-        )
-
-    async def _async_output_power_action(
-        self, station_id, action, data, *, write=False, guard=None
-    ):
-        if type(action) is not int or action not in (84, 1532):
-            raise HoymilesConnectionError("Unsupported output power action")
-        job_id = await self._async_submit_station_setting(
-            STATION_SETTING_WRITE_URL if write else STATION_SETTING_READ_URL,
-            {"action": action, "data": {**data, "sid": station_id}},
+        await async_write_output_power(
+            self._async_submit_station_setting,
+            self._async_poll_station_setting_job,
+            station_id,
+            settings,
+            value,
             guard=guard,
         )
-        if type(job_id) not in (str, int) or not str(job_id) or len(str(job_id)) > 256:
-            raise HoymilesSettingsError(
-                "invalid_command_id", "Output power command returned no id"
-            )
-        result = await self._async_poll_station_setting_job(str(job_id))
-        if type(result.get("code")) is not int or result["code"] != 0:
-            raise HoymilesSettingsError(
-                "command_failed", "Output power command failed", result
-            )
-        return result.get("data")
 
     async def _async_submit_station_setting(self, url, payload, *, guard=None):
         await self.async_ensure_login()
