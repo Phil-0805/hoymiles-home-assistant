@@ -19,6 +19,7 @@ from .api import (
     HoymilesConnectionError,
     HoymilesHomeClient,
     HoymilesRateLimitError,
+    LiveDelay,
     microinverters,
 )
 from .battery_telemetry import BatteryTelemetryPoller
@@ -132,6 +133,8 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._output_live_context = None
         self._live_uri_retry_at = datetime.min.replace(tzinfo=UTC)
         self._live_poll_at = datetime.min.replace(tzinfo=UTC)
+        self._live_poll_station_id: int | None = None
+        self._live_poll_pending = False
         self._battery_settings_updated = datetime.min.replace(tzinfo=UTC)
         self._battery_read_retry_at = None
         self._battery_read_retry_count = 0
@@ -876,17 +879,39 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.home_features:
                 self.module_polling.start(self.inverters)
 
+    def _schedule_live_poll(
+        self, now: datetime, milliseconds: int | float, *, pending: bool
+    ) -> None:
+        remaining = datetime.max.replace(tzinfo=UTC) - now
+        if pending:
+            # A validated integer wait can exceed the datetime range.
+            milliseconds = min(milliseconds, remaining // timedelta(milliseconds=1))
+        try:
+            delay = max(LIVE_MIN_INTERVAL, timedelta(milliseconds=milliseconds))
+        except OverflowError:
+            delay = LIVE_MIN_INTERVAL
+        self.update_interval = min(delay, STATION_INTERVAL)
+        self._live_poll_pending = pending
+        if pending or delay > STATION_INTERVAL:
+            self._live_poll_at = now + min(delay, remaining)
+            self._live_poll_station_id = self.station_id
+        else:
+            self._live_poll_station_id = None
+
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             now = datetime.now(UTC)
             live = {}
             live_available = False
             station_access_rows = None
-            waiting_for_live = now < self._live_poll_at
+            waiting_for_live = (
+                now < self._live_poll_at and self._live_poll_station_id == self.station_id
+            )
+            pending_live = waiting_for_live and self._live_poll_pending
             if not waiting_for_live and now >= self._live_uri_retry_at:
                 self._live_unavailable_reason = None
                 try:
-                    live = await self.client.async_live(self.station_id)
+                    result = await self.client.async_live(self.station_id)
                 except CloudDiagnosticError as err:
                     # An absent server address is not usable offline telemetry.
                     # Validate the station independently before accepting partial setup.
@@ -895,24 +920,30 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         raise
                     self._live_uri_retry_at = datetime.now(UTC) + STATION_INTERVAL
                 else:
-                    live_available = True
-                    self._output_live_context = (
-                        self.station_id,
-                        (
-                            "offline"
-                            if number(live.get("con")) == 0
-                            else "available" if live_connected(live) else "unavailable"
-                        ),
-                    )
-                    self._live_unavailable_reason = None
                     self._live_uri_retry_at = datetime.min.replace(tzinfo=UTC)
+                    if isinstance(result, LiveDelay):
+                        pending_live = True
+                        self._schedule_live_poll(
+                            datetime.now(UTC), result.milliseconds, pending=True
+                        )
+                    else:
+                        live = result
+                        live_available = True
+                        self._output_live_context = (
+                            self.station_id,
+                            (
+                                "offline"
+                                if number(live.get("con")) == 0
+                                else "available" if live_connected(live) else "unavailable"
+                            ),
+                        )
             if not live_available:
-                if waiting_for_live:
+                if waiting_for_live or pending_live:
                     self._live_unavailable_reason = "live_poll_delayed"
                 if not waiting_for_live or self._output_read_live_state() != "offline":
                     self._output_live_context = (self.station_id, "unavailable")
                 self._reset_energy_samples()
-                if not waiting_for_live and (
+                if (not waiting_for_live or pending_live) and (
                     not self._station_access_validated
                     or self._station_access_validated_id != self.station_id
                 ):
@@ -920,20 +951,10 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             now = datetime.now(UTC)
             battery_energy = self._update_battery_energy(live, now)
             if live_available:
-                try:
-                    delay = max(
-                        LIVE_MIN_INTERVAL,
-                        timedelta(milliseconds=number(live.get("dly")) or 0),
-                    )
-                except OverflowError:
-                    delay = LIVE_MIN_INTERVAL
-                self.update_interval = min(delay, STATION_INTERVAL)
-                self._live_poll_at = (
-                    now + min(delay, datetime.max.replace(tzinfo=UTC) - now)
-                    if delay > STATION_INTERVAL
-                    else datetime.min.replace(tzinfo=UTC)
+                self._schedule_live_poll(
+                    now, number(live.get("dly")) or 0, pending=False
                 )
-            elif waiting_for_live:
+            elif waiting_for_live or pending_live:
                 self.update_interval = max(
                     LIVE_MIN_INTERVAL, min(self._live_poll_at - now, STATION_INTERVAL)
                 )

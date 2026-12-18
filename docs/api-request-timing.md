@@ -41,10 +41,16 @@ bounded URI retry also returns a connected reply without measurements, the
 coordinator can continue with independently validated station access. Explicit
 offline replies and numeric zeros retain their meaning.
 
-When a valid Live response requests a wait longer than one minute, the
-coordinator retains the Live deadline and still wakes for station totals and
-background jobs. Between Live reads it marks the old measurements unavailable
-and clears the integration samples so the gap cannot add estimated energy.
+For Enduser, a reply containing only a valid `dly`, or a connected reply with
+`dly` and no usable measurements, schedules the next Live request on the same
+URI. The three-second minimum still applies. These replies contain no sample
+for sensors or energy integration. Startup in this state requires independent
+station validation. Home and Installer retain their existing URI recovery.
+
+The coordinator retains the Live deadline and still wakes for station totals
+and background jobs even when the wait exceeds one minute. During the wait it
+marks the old measurements unavailable and clears the integration samples so
+the gap cannot add estimated energy.
 
 The Home PV-only capability lookup allows two retries after a temporary read
 failure, at one and three minutes after completion. The result is tied to the

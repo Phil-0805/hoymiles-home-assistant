@@ -198,6 +198,13 @@ def _decode_json(raw: bytes | str, *, allow_array: bool = False) -> Any:
     return data
 
 
+@dataclass(frozen=True)
+class LiveDelay:
+    """The live endpoint asked us to wait without supplying a measurement."""
+
+    milliseconds: int
+
+
 class HoymilesHomeClient:
     """Share the cloud transport across Home, Installer and Enduser profiles."""
 
@@ -1110,9 +1117,9 @@ class HoymilesHomeClient:
             ),
         )
 
-    async def async_live(self, station_id: int) -> dict[str, Any]:
-        # Retain b4's bounded URI recovery. A reduced reply with a delay hint is
-        # not an outage if that recovery returns actual telemetry in this call.
+    async def async_live(self, station_id: int) -> dict[str, Any] | LiveDelay:
+        # Retain bounded URI recovery when there is no usable live result or
+        # recognized Enduser wait response.
         previous_invalid_refresh = (
             "live_data",
             "invalid_live_data",
@@ -1167,6 +1174,11 @@ class HoymilesHomeClient:
                 and isinstance(payload.get("flow"), list)
             )
             samples_missing = False
+            enduser_delay = (
+                setting_integer(payload.get("dly"), 2**63 - 1)
+                if enduser and isinstance(payload, dict)
+                else None
+            )
             if isinstance(payload, dict) and (connection in (0, 1) or legacy):
                 power_key = "es" if classification in ES_CLASSIFICATIONS else "power"
                 power = payload.get(power_key)
@@ -1204,6 +1216,10 @@ class HoymilesHomeClient:
                 samples_missing = connection == 1 and (
                     power is None or isinstance(power, dict)
                 )
+            if enduser_delay is not None and (samples_missing or set(payload) == {"dly"}):
+                # The Enduser callbacks keep polling this URI after dly, even
+                # when the response has no usable measurement.
+                return LiveDelay(enduser_delay)
             has_delay_hint = (
                 isinstance(payload, dict)
                 and not any(key in payload for key in ("flow", "con", "power"))

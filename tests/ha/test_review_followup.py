@@ -6,11 +6,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 from freezegun import freeze_time
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.update_coordinator import UpdateFailed
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hoymiles_home import async_unload_entry
-from custom_components.hoymiles_home.api import HoymilesHomeClient
+from custom_components.hoymiles_home.api import HoymilesHomeClient, LiveDelay
 from custom_components.hoymiles_home.battery import parse_work_mode_settings
 from custom_components.hoymiles_home.const import DOMAIN
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
@@ -237,6 +238,118 @@ async def test_connected_without_measurements_can_recover(profile, recovery):
         ):
             await api.async_live(SID)
     assert api._json.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("classification", "payload", "delay"),
+    [
+        (5, {"dly": 120_000}, 120_000),
+        (5, {"con": 1, "es": None, "dly": 120_000}, 120_000),
+        (5, {"con": 1, "es": {}, "dly": "120000"}, 120_000),
+        (1, {"con": 1, "power": {}, "dly": 0}, 0),
+    ],
+)
+async def test_enduser_sampleless_delay_keeps_the_live_uri(classification, payload, delay):
+    api = client("enduser")
+    api._station_classifications[SID] = classification
+    uri = "https://neapi.hoymiles.com/synthetic"
+    api._get_live_uri = AsyncMock(return_value=uri)
+    api._json = AsyncMock(return_value=payload)
+
+    assert await api.async_live(SID) == LiveDelay(delay)
+    assert api._live_uri == uri
+    api._get_live_uri.assert_awaited_once_with(SID)
+    api._json.assert_awaited_once_with(uri, {"m": 0, "t": 1})
+
+
+@pytest.mark.parametrize("delay", [-1, True, 1.5, "1e5", 2**63])
+async def test_invalid_enduser_delay_uses_bounded_recovery(delay):
+    api = client("enduser")
+    api._station_classifications[SID] = 5
+    api._get_live_uri = AsyncMock(return_value="https://neapi.hoymiles.com/synthetic")
+    api._json = AsyncMock(
+        side_effect=[{"dly": delay}, {"con": 1, "es": {"pp": 0}}]
+    )
+
+    assert (await api.async_live(SID))["power"]["pv"] == 0
+    assert api._get_live_uri.await_count == 2
+    assert api._json.await_count == 2
+
+
+async def test_enduser_wait_allows_partial_setup_and_recovers_on_the_same_uri(hass):
+    api = client("enduser")
+    api._station_classifications[SID] = 5
+    uri = "https://neapi.hoymiles.com/synthetic"
+    api._get_live_uri = AsyncMock(return_value=uri)
+    api._json = AsyncMock(
+        side_effect=[
+            {"dly": 120_000},
+            {"con": 1, "es": {}, "dly": 1000},
+            {"con": 1, "es": {"pp": 0}},
+        ]
+    )
+    api.async_validate_station = AsyncMock()
+    api.async_station_realtime = AsyncMock(return_value={"today_eq": 42})
+    with freeze_time("2026-12-18T08:00:00Z") as clock:
+        coordinator = HoymilesHomeCoordinator(hass, api, SID, station_timezone=UTC)
+        coordinator._start_background_reads = MagicMock()
+        try:
+            initial = await coordinator._async_update_data()
+            assert initial["live"] == {}
+            assert initial["live_available"] is False
+            assert coordinator._live_unavailable_reason == "live_poll_delayed"
+            assert coordinator.update_interval == timedelta(minutes=1)
+            api.async_validate_station.assert_awaited_once_with(SID)
+
+            clock.tick(timedelta(minutes=1))
+            partial = await coordinator._async_update_data()
+            assert partial["station"]["today_eq"] == 42
+            assert partial["live_available"] is False
+            assert api._json.await_count == 1
+            assert api.async_station_realtime.await_count == 2
+            assert coordinator._start_background_reads.call_count == 2
+
+            clock.tick(timedelta(minutes=1))
+            assert (await coordinator._async_update_data())["live_available"] is False
+            assert coordinator.update_interval == timedelta(seconds=3)
+            clock.tick(timedelta(seconds=2))
+            assert (await coordinator._async_update_data())["live_available"] is False
+            assert api._json.await_count == 2
+
+            clock.tick(timedelta(seconds=1))
+            recovered = await coordinator._async_update_data()
+            assert recovered["live_available"] is True
+            assert recovered["live"]["power"]["pv"] == 0
+            assert coordinator._live_unavailable_reason is None
+            assert api._json.await_count == 3
+            api._get_live_uri.assert_awaited_once_with(SID)
+            api.async_validate_station.assert_awaited_once_with(SID)
+        finally:
+            await coordinator.async_shutdown()
+
+
+async def test_failed_enduser_station_validation_preserves_the_live_wait(hass):
+    api = client("enduser")
+    api.async_live = AsyncMock(return_value=LiveDelay(120_000))
+    api.async_validate_station = AsyncMock(
+        side_effect=[HoymilesConnectionError("synthetic validation failure"), None]
+    )
+    api.async_station_realtime = AsyncMock(return_value={"today_eq": 42})
+    with freeze_time("2026-12-18T08:00:00Z") as clock:
+        coordinator = HoymilesHomeCoordinator(hass, api, SID, station_timezone=UTC)
+        try:
+            with pytest.raises(UpdateFailed, match="synthetic validation failure"):
+                await coordinator._async_update_data()
+            api.async_station_realtime.assert_not_awaited()
+
+            clock.tick(timedelta(minutes=1))
+            partial = await coordinator._async_update_data()
+            assert partial["station"]["today_eq"] == 42
+            assert partial["live_available"] is False
+            api.async_live.assert_awaited_once_with(SID)
+            assert api.async_validate_station.await_count == 2
+        finally:
+            await coordinator.async_shutdown()
 
 
 async def test_long_live_hint_keeps_totals_and_jobs_running(hass):
