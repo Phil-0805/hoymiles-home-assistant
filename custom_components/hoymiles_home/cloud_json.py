@@ -1,6 +1,7 @@
-"""Size and nesting limits for cloud JSON and embedded JSON strings."""
+"""Bounded cloud JSON decoding and validation of decimal integer fields."""
 
 import json
+import re
 from typing import Any
 
 from .cloud_logging import CloudDiagnosticError
@@ -8,6 +9,17 @@ from .errors import HoymilesConnectionError
 
 MAX_JSON_BYTES = 8 * 1024 * 1024
 MAX_JSON_DEPTH = 32
+
+
+def setting_integer(value, maximum):
+    """Accept the app's short decimal integer strings without accepting floats/bools."""
+    if (
+        isinstance(value, str)
+        and len(value) <= len(str(maximum))
+        and re.fullmatch(r"[0-9]+", value)
+    ):
+        value = int(value)
+    return value if type(value) is int and 0 <= value <= maximum else None
 
 
 async def async_read_json(response) -> dict[str, Any]:

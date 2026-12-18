@@ -19,7 +19,6 @@ from .battery_telemetry import parse_battery_temperatures
 from .device_settings import (
     parse_heating,
     parse_lighting,
-    setting_integer,
 )
 from .output_power import (
     output_phases,
@@ -58,7 +57,6 @@ from .const import (
     WORK_MODE_SETTINGS_ACTION,
 )
 from .protobuf import ProtobufDecodeError, latest_module_samples
-from .telemetry import has_live_measurements, number
 from .inverter import inverter_model, model_metadata_reason
 from .module_data import MAX_MODULE_BYTES, decode_module_snapshot
 from .micro_data import MICRO_QUOTAS, decode_micro_details
@@ -73,7 +71,7 @@ from .cloud_logging import (
     cloud_failure_reason,
     work_mode_response_summary,
 )
-from .cloud_json import async_read_json, decode_json
+from .cloud_json import async_read_json, decode_json, setting_integer
 from .cloud_runtime import AccountRuntime, retry_delay
 from .home_commands import (
     async_cutoff_command,
@@ -84,9 +82,9 @@ from .enduser import (
     ES_CLASSIFICATIONS,
     SUPPORTED_CLASSIFICATIONS,
     normalize_tree as normalize_enduser_tree,
-    parse_live as parse_enduser_live,
     parse_totals as parse_enduser_totals,
 )
+from .live_payload import LiveDelay, assess_live_payload
 from .errors import (
     HoymilesError,
     HoymilesAuthError,
@@ -156,13 +154,6 @@ _STATION_PROTOCOLS = {
         live_uri_routes=_WEB_LIVE_URI_ROUTES,
     ),
 }
-
-
-@dataclass(frozen=True)
-class LiveDelay:
-    """The live endpoint asked us to wait without supplying a measurement."""
-
-    milliseconds: int
 
 
 class HoymilesHomeClient:
@@ -1124,85 +1115,43 @@ class HoymilesHomeClient:
                 if _attempt:
                     raise
                 continue
-            connection = (
-                number(payload.get("con")) if isinstance(payload, dict) else None
-            )
-            legacy = (
-                not enduser
-                and isinstance(payload, dict)
-                and "con" not in payload
-                and isinstance(payload.get("flow"), list)
-            )
-            samples_missing = False
-            enduser_delay = (
-                setting_integer(payload.get("dly"), 2**63 - 1)
-                if enduser and isinstance(payload, dict)
-                else None
-            )
-            if isinstance(payload, dict) and (connection in (0, 1) or legacy):
-                power_key = "es" if classification in ES_CLASSIFICATIONS else "power"
-                power = payload.get(power_key)
-                if enduser and not (connection == 1 and power is None):
-                    try:
-                        payload = parse_enduser_live(
-                            payload,
-                            classification,
-                            reverse_battery_flow=station_id
-                            == self._reverse_battery_flow_for,
-                            reverse_grid_flow=station_id == self._reverse_grid_flow_for,
-                        )
-                    except CloudDiagnosticError:
-                        self._cloud_report("live_data", "invalid_live_data")
-                        raise
-                if connection == 0 or (
-                    has_live_measurements(payload)
-                    and not (enduser and power is None)
+            try:
+                outcome = assess_live_payload(
+                    payload,
+                    self.profile,
+                    classification,
+                    reverse_battery_flow=station_id == self._reverse_battery_flow_for,
+                    reverse_grid_flow=station_id == self._reverse_grid_flow_for,
+                )
+            except CloudDiagnosticError:
+                self._cloud_report("live_data", "invalid_live_data")
+                raise
+            if isinstance(outcome, LiveDelay):
+                return outcome
+            if isinstance(outcome, dict):
+                if delay_hint_retried:
+                    CLOUD_LOGGER.debug(
+                        "Cloud live retry recovered: stage=live_data first_sample=delay_without_telemetry"
+                    )
+                if (
+                    self._cloud_log_states.pop(("live_data", "invalid_live_data"), None)
+                    is not None
                 ):
-                    if delay_hint_retried:
-                        CLOUD_LOGGER.debug(
-                            "Cloud live retry recovered: stage=live_data first_sample=delay_without_telemetry"
-                        )
-                    if (
-                        self._cloud_log_states.pop(
-                            ("live_data", "invalid_live_data"), None
-                        )
-                        is not None
-                    ):
-                        CLOUD_LOGGER.debug(
-                            "Cloud request recovered: stage=live_data previous_reason=invalid_live_data recovery_scope=%s",
-                            "later_refresh" if previous_invalid_refresh else "same_refresh",
-                        )
-                    return payload
-                samples_missing = connection == 1 and (
-                    power is None or isinstance(power, dict)
-                )
-            if enduser_delay is not None and (samples_missing or set(payload) == {"dly"}):
-                # The Enduser callbacks keep polling this URI after dly, even
-                # when the response has no usable measurement.
-                return LiveDelay(enduser_delay)
-            has_delay_hint = (
-                isinstance(payload, dict)
-                and not any(key in payload for key in ("flow", "con", "power"))
-                and type(payload.get("dly")) is int
-                and 0 <= payload["dly"] <= 2**63 - 1
-            )
-            # Confirm data absence twice before allowing independently validated
-            # setup. The mobile Home protocol also uses empty and delay-only replies.
-            if (
-                samples_missing
-                or (
-                    self.supports_home_features
-                    and isinstance(payload, dict)
-                    and (not payload or set(payload) == {"dly"} and has_delay_hint)
-                )
-            ):
+                    CLOUD_LOGGER.debug(
+                        "Cloud request recovered: stage=live_data previous_reason=invalid_live_data recovery_scope=%s",
+                        "later_refresh" if previous_invalid_refresh else "same_refresh",
+                    )
+                return outcome
+            # Confirm data absence twice before allowing independently validated setup.
+            if outcome.sampleless:
                 sampleless_replies += 1
-            if _attempt == 0 and has_delay_hint:
-                # Do not call a successful bounded recovery a failed refresh.
-                # A second invalid reply still fails normally below.
+            if _attempt == 0 and outcome.delay_hint:
+                # The second invalid reply still fails if bounded recovery finds no sample.
                 delay_hint_retried = True
             else:
-                self._cloud_report("live_data", "invalid_live_data", {"data": payload})
+                self._cloud_report(
+                    "live_data", "invalid_live_data", {"data": outcome.payload}
+                )
             self._live_uri = None
         if sampleless_replies == 2:
             raise CloudDiagnosticError(

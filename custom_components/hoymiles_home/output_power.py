@@ -5,8 +5,8 @@ from copy import deepcopy
 from datetime import UTC, datetime
 import json
 
-from . import device_settings as settings_runtime
-from .device_settings import DeviceSettings, setting_integer, settings_equal
+from .cloud_json import setting_integer
+from .device_settings import DeviceSettings, settings_equal
 from .errors import HoymilesAuthError, HoymilesConnectionError, HoymilesSettingsError
 from .inverter import standalone_hms_target
 
@@ -292,18 +292,15 @@ class OutputPowerSettings(DeviceSettings):
                 await self.client.async_write_output_power_settings(
                     station_id, fresh, value, guard=guard
                 )
-                for attempt in range(settings_runtime.READBACK_ATTEMPTS):
-                    guard()
-                    actual = await self._read(feature, target)
-                    guard()
-                    self._store(feature, actual)
-                    if settings_equal(actual, expected):
-                        return
-                    if attempt + 1 < settings_runtime.READBACK_ATTEMPTS:
-                        await asyncio.sleep(settings_runtime.READBACK_DELAY)
-                raise HoymilesConnectionError(
-                    "Device did not confirm the requested output power"
-                )
+                if not await self._async_readback_matches(
+                    feature,
+                    target,
+                    guard,
+                    lambda actual: settings_equal(actual, expected),
+                ):
+                    raise HoymilesConnectionError(
+                        "Device did not confirm the requested output power"
+                    )
         except (HoymilesConnectionError, HoymilesAuthError, TimeoutError) as err:
             self._failure(feature, err)
             if isinstance(err, TimeoutError):

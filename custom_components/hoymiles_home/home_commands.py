@@ -2,7 +2,7 @@
 
 import asyncio
 
-from .cloud_json import decode_json
+from .cloud_json import decode_json, setting_integer
 from .const import (
     BATTERY_SETTINGS_MAX_POLLS,
     BATTERY_SETTINGS_POLL_INTERVAL,
@@ -10,7 +10,7 @@ from .const import (
     STATION_SETTING_STATUS_URL,
     STATION_SETTING_WRITE_URL,
 )
-from .device_settings import device_address, parse_cutoffs, setting_integer
+from .device_settings import device_address, parse_cutoffs
 from .errors import HoymilesConnectionError, HoymilesSettingsError
 
 

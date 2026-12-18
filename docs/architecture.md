@@ -1,8 +1,7 @@
 # Hoymiles Home architecture
 
-This page describes the `v0.6.2b18` baseline and the subsequent cutoff protocol
-extraction. The [decision records](architecture-decisions.md) explain the
-design choices and review criteria.
+This page describes the integration. The [decision records](architecture-decisions.md)
+explain the design choices and review criteria.
 
 ## 1. Introduction and goals
 
@@ -54,26 +53,28 @@ connection to the station. See the [C4 context and deployment boundaries](archit
 - Share HTTP transport, request pacing and error handling across profiles.
   Keep their authentication sessions distinct within a shared account runtime.
 - Treat the coordinator as the station's lifecycle and scheduling owner.
-  Keep protocol parsing, energy calculation and entity presentation in modules
-  that can be read and tested independently.
+  Keep Live payload interpretation, energy calculation and entity presentation
+  in modules that can be tested independently.
 - Keep a feature's preflight, write and verification together when extracting
   code. A reader should be able to follow a normal operation from the HA entry
   point without tracing several forwarding layers.
 
 See [ADR-001](architecture-decisions.md#adr-001--select-the-station-protocol-at-client-creation)
 for profile selection and [ADR-004](architecture-decisions.md#adr-004--extract-the-home-command-protocol)
-for the cutoff protocol boundary.
+for the cutoff protocol boundary. [ADR-005](architecture-decisions.md#adr-005--keep-live-processing-in-core)
+records how the Live pipeline fits within Home Assistant Core.
 
 ## 5. Building block view
 
-The [C4 container and component diagrams](architecture-c4.md) show how these
-areas fit into Home Assistant Core.
+The [C4 views](architecture-c4.md) show how these areas fit into Home Assistant
+Core and document the Live path and shared account lifetime at code level.
 
 | Area | Source | Responsibility |
 | --- | --- | --- |
 | Setup and lifecycle | [`config_flow.py`](../custom_components/hoymiles_home/config_flow.py), [`__init__.py`](../custom_components/hoymiles_home/__init__.py) | Select and verify account and station, construct the coordinator, register platforms and release resources on unload |
 | Station orchestration | [`coordinator.py`](../custom_components/hoymiles_home/coordinator.py) | Poll Live and station totals, schedule slower reads, calculate daily totals with `energy.py` and own the operating-mode/reserve workflow |
 | Cloud and profile protocols | [`api.py`](../custom_components/hoymiles_home/api.py), [`cloud_runtime.py`](../custom_components/hoymiles_home/cloud_runtime.py), [`enduser.py`](../custom_components/hoymiles_home/enduser.py) | Select routes, keep auth sessions and pace cloud requests. `enduser.py` normalizes Enduser payloads |
+| Live payload interpretation | [`live_payload.py`](../custom_components/hoymiles_home/live_payload.py), [`cloud_json.py`](../custom_components/hoymiles_home/cloud_json.py) | Classify a bounded, unwrapped response as usable data, an Enduser wait or an unusable payload for the client's recovery policy |
 | Home mobile commands | [`home_commands.py`](../custom_components/hoymiles_home/home_commands.py) | Build and interpret cutoff commands and poll mobile station setting jobs through the client |
 | Background telemetry | [`module_polling.py`](../custom_components/hoymiles_home/module_polling.py), [`battery_telemetry.py`](../custom_components/hoymiles_home/battery_telemetry.py), [`inverter.py`](../custom_components/hoymiles_home/inverter.py) | Poll charts and temperatures where applicable, track freshness and identify device topology |
 | Settings and commands | [`device_settings.py`](../custom_components/hoymiles_home/device_settings.py), [`output_power.py`](../custom_components/hoymiles_home/output_power.py), [`sleep_controls.py`](../custom_components/hoymiles_home/sleep_controls.py), [`battery.py`](../custom_components/hoymiles_home/battery.py) | Manage heating, light/display, cutoffs, output and sleep/wake. `battery.py` supplies mode and reserve parsing and validation |
@@ -89,9 +90,11 @@ access independently before allowing partial setup. Enduser validates station
 metadata, whereas Home and Installer check station-list membership in this
 recovery path. [Partial startup](setup-without-live-uri.md)
 
-**Live telemetry.** The coordinator requests Live data, the API resolves and
-caches the Live URI with bounded recovery, and Enduser data is normalized before
-it reaches the coordinator. HA entities read the resulting data. Station totals,
+**Live telemetry.** The coordinator requests Live data. The client resolves
+the URI, fetches and unwraps the response, and passes it to the Live interpreter.
+The interpreter applies profile-specific normalization and returns the outcome.
+The client owns URI recovery and reports redacted diagnostics for failures.
+HA entities read the coordinator's resulting state. Station totals,
 charts, temperatures and settings have their own schedule and freshness rules.
 During an Enduser wait without measurements, the coordinator keeps the Live
 deadline while continuing to check when totals and background work are due.
@@ -139,8 +142,11 @@ for the exact version and commit. [Packaging](release-packaging.md) ·
 - **Compatibility.** Keep capability checks and availability at the feature
   boundary. Preserve entity identities, saved options and storage format during
   refactors unless a documented migration is required.
-- **Checks.** CI checks Python syntax, unused imports and undefined names in
-  the integration. Use `python -m unittest discover -s tests -v` and
+- **Checks.** CI checks Python syntax, unused imports, undefined names and the
+  structure of English and German translations. Capture a protocol regression
+  using a failing synthetic test at the relevant boundary, then verify the
+  correction through the affected Home Assistant entry point. Use
+  `python -m unittest discover -s tests -v` and
   `python scripts/run_ha_tests.py` after installing the test requirements and
   target Core. The runner contains a narrow fixture import adapter for Core
   2026.11. The optional [Node-RED comparison](../scripts/compare_nodered_reference.py)
@@ -160,7 +166,8 @@ diagram and record the rationale in the same PR.
 | Maintainer adds an Enduser response field | Profile-specific parsing stays traceable from the API method and the common transport remains reusable | [Enduser parser](../custom_components/hoymiles_home/enduser.py) and [profile tests](../tests/ha/test_enduser_profile.py) |
 | Account is paused while multiple stations are polling | Shared requests respect the account pause and pacing | [Request budget tests](../tests/ha/test_request_budget.py) |
 | Cloud omits Enduser battery direction with solar surplus | Publish charging only when the supported zero-grid balance checks pass. An unavailable sample breaks accumulation | [Enduser tests](../tests/ha/test_enduser_profile.py) |
-| A setting changes during preflight, or confirmation times out | Reject an invalid target or mismatched readback. A retry of the confirmation must not resend a setting | [Device settings tests](../tests/ha/test_device_settings.py) · [Output settings tests](../tests/ha/test_output_power.py) |
+| Live replies contain zero power, an Enduser wait, or a malformed field | Preserve the zero reading, honor a supported Enduser wait on the current URI, and apply the existing recovery path for malformed replies | [Interpreter tests](../tests/ha/test_live_payload.py) · [Request and recovery tests](../tests/ha/test_live_wait_regression.py) · [Enduser wait tests](../tests/ha/test_review_followup.py) |
+| A setting changes during preflight, or confirmation times out | Reject an invalid target or mismatched readback. Recheck context before each confirmation read and keep the original write count at one | [Device settings tests](../tests/ha/test_device_settings.py) · [Output settings tests](../tests/ha/test_output_power.py) · [Readback regression tests](../tests/ha/test_review_followup.py) |
 
 ## 11. Risks and technical debt
 

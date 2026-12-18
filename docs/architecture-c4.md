@@ -58,6 +58,7 @@ flowchart TB
         settings["Home settings and command managers<br/>device_settings.py · output_power.py · sleep_controls.py"]
         api["Cloud client and station protocol selection<br/>api.py"]
         commands["Home cutoff protocol and station job polling<br/>home_commands.py"]
+        live["Live response interpretation<br/>live_payload.py"]
         enduser["Enduser payload normalization<br/>enduser.py"]
         transport["Account session, pacing and cloud diagnostics<br/>cloud_runtime.py · cloud_logging.py · security.py"]
 
@@ -72,7 +73,9 @@ flowchart TB
         pollers -->|"Reads charts and battery temperatures"| api
         settings -->|"Reads settings and sends eligible commands"| api
         api -->|"Runs cutoff commands and mobile station status polling"| commands
-        api -->|"Normalizes Enduser Live and totals"| enduser
+        api -->|"Interprets each Live response"| live
+        api -->|"Normalizes Enduser device trees and totals"| enduser
+        live -->|"Normalizes Enduser measurements"| enduser
         api -->|"Uses request budget, validation and diagnostics"| transport
     end
 
@@ -88,6 +91,74 @@ For example, the Coordinator owns operating-mode and reserve writes and
 charge/discharge cutoffs. The API client selects Installer routing, while
 `enduser.py` is used for Enduser normalization.
 
+## Level 4 · Live processing and account lifetime
+
+This view shows the code involved in interpreting one Live response and
+publishing state. A response accepted by the interpreter is either a dictionary
+with usable data or an explicit offline reply. The client uses
+`UnusableLivePayload` for recovery
+and redacted reporting. The coordinator uses `LiveDelay` for scheduling.
+
+```mermaid
+classDiagram
+    class HoymilesEntity
+    class HoymilesHomeCoordinator
+    class HoymilesHomeClient {
+        +async_live(station_id)
+    }
+    class live_payload {
+        <<module>>
+        +assess_live_payload(payload, profile, classification)
+    }
+    class enduser {
+        <<module>>
+        +parse_live(payload, classification)
+    }
+    class LiveDelay {
+        +int milliseconds
+    }
+    class UnusableLivePayload {
+        +payload
+        +bool sampleless
+        +bool delay_hint
+    }
+    HoymilesEntity --> HoymilesHomeCoordinator : reads published state
+    HoymilesHomeCoordinator --> HoymilesHomeClient : refreshes Live
+    HoymilesHomeClient ..> live_payload : interprets one response
+    live_payload ..> enduser : normalizes Enduser data
+    live_payload ..> LiveDelay : returns for wait
+    live_payload ..> UnusableLivePayload : returns for recovery
+    HoymilesHomeCoordinator ..> LiveDelay : schedules next Live request
+```
+
+In the configured-entry path, each coordinator uses one client. Clients for
+matching credentials share one account runtime. The pool releases its account
+record when the last configured entry releases it. Home auth state lives on
+the runtime. Installer and Enduser have separate auth session objects.
+
+```mermaid
+classDiagram
+    class HoymilesHomeCoordinator
+    class HoymilesHomeClient
+    class AccountPool {
+        +acquire(username, password)
+        +release(key)
+    }
+    class _AccountRecord {
+        +int references
+    }
+    class AccountRuntime {
+        +request()
+        +pause(seconds)
+    }
+    class _AuthSession
+    HoymilesHomeCoordinator "1" --> "1" HoymilesHomeClient : uses
+    HoymilesHomeClient "1..*" --> "1" AccountRuntime : shares account budget
+    AccountPool "1" *-- "0..*" _AccountRecord : tracks active accounts
+    _AccountRecord "1" --> "1" AccountRuntime : holds runtime
+    AccountRuntime "1" *-- "2" _AuthSession : owns monitoring sessions
+```
+
 ## Runtime live refresh
 
 ```mermaid
@@ -95,6 +166,7 @@ sequenceDiagram
     participant HA as HA entities
     participant Coord as Coordinator
     participant API as Cloud client
+    participant Live as Live interpreter
     participant Cloud as Hoymiles Cloud
 
     Coord->>API: Request Live for the configured station
@@ -104,9 +176,8 @@ sequenceDiagram
     end
     API->>Cloud: Fetch Live using the selected profile
     Cloud-->>API: Return Live data or an Enduser wait reply
-    opt Enduser profile
-        API->>API: Normalize classification-specific payload
-    end
+    API->>Live: Interpret the unwrapped response for the profile
+    Live-->>API: Return the outcome
     alt Usable sample
         API-->>Coord: Return Live telemetry
         Coord->>Coord: Update daily energy and schedule the next Live request
