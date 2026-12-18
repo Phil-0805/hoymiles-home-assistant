@@ -183,11 +183,13 @@ def parse_live(
         if can_infer_from_balance:
             magnitude = abs(battery_power)
             balance = pv - load
-            inferred_from_house_load = flows == [] and pv == 0 and magnitude == load
             # Grid edges can occur at zero measured grid power. The balance
             # uses the measurements and excludes flows involving the charger.
             house_grid_pv_flows = all(
                 edge["o"] in {1, 4, 10} and edge["i"] in {1, 4, 10} for edge in flows
+            )
+            inferred_from_house_load = (
+                pv == 0 and house_grid_pv_flows and magnitude == load
             )
             inferred_from_pv_and_house_load = (
                 pv > 0
