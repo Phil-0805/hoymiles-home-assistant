@@ -76,6 +76,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
             battery_temperatures=True,
             inverter_details=entry.options.get(CONF_INVERTER_DETAILS, False),
             station_timezone=station_timezone,
+            reverse_enduser_battery_flow="reverse_battery_flow_for" in client_options,
         )
         entry.runtime_data = coordinator
         await coordinator.async_initialize()
@@ -108,9 +109,14 @@ async def async_reload_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) ->
 
 async def async_unload_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> bool:
     """Unload a config entry."""
-    async_dispatcher_send(hass, HISTORY_FLUSH_SIGNAL.format(entry.entry_id))
-    if await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        await entry.runtime_data.async_shutdown()
-        await entry.runtime_data.async_save_energy()
+    coordinator = entry.runtime_data
+    coordinator.unloading = True
+    try:
+        async_dispatcher_send(hass, HISTORY_FLUSH_SIGNAL.format(entry.entry_id))
+        if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+            return False
+        await coordinator.async_shutdown()
+        await coordinator.async_save_energy()
         return True
-    return False
+    finally:
+        coordinator.unloading = False

@@ -316,7 +316,7 @@ def work_mode_command_data(mode: int, settings: dict[str, Any]) -> dict[str, Any
         }
     if mode != 1:
         raise BatterySettingsError("Unsupported work mode write")
-    lower, upper = settings.get("reserve_soc"), settings.get("soc_h", 100)
+    lower, upper = settings.get("reserve_soc"), settings.get("soc_h")
     if (
         isinstance(lower, bool)
         or isinstance(upper, bool)
@@ -363,20 +363,28 @@ def parse_work_mode_settings(result: Any) -> dict[str, Any]:
         else:
             self_data = data
         source = "station_action_83_soc_l"
+    self_settings = {}
     if isinstance(self_data, dict):
         candidate = {
             "reserve_soc": self_data.get("soc_l"),
-            "soc_h": self_data.get("soc_h", 100),
+            "soc_h": self_data.get("soc_h"),
         }
         try:
             payload = work_mode_command_data(1, candidate)
-            modes[1] = {
+            self_settings = modes[1] = {
                 "reserve_soc": payload["soc_l"],
                 "soc_l": payload["soc_l"],
                 "soc_h": payload["soc_h"],
             }
         except BatterySettingsError:
-            pass
+            lower = candidate["reserve_soc"]
+            if (
+                "soc_h" not in self_data
+                and type(lower) in (int, float)
+                and 0 <= lower <= 100
+                and int(lower) == lower
+            ):
+                self_settings = {"reserve_soc": int(lower), "soc_l": int(lower)}
     try:
         modes[8] = {"tou_settings": _tou_settings(data.get("k_3"))}
     except BatterySettingsError:
@@ -394,14 +402,12 @@ def parse_work_mode_settings(result: Any) -> dict[str, Any]:
         "available_modes": available,
         "writable_modes": list(modes),
         "available_mode_names": [BATTERY_MODE_NAMES[item] for item in available],
-        "active_settings": deepcopy(modes.get(mode, {})),
+        "active_settings": deepcopy(self_settings if mode == 1 else modes.get(mode, {})),
         "mode_settings": modes,
         "request_method": "station_action_83",
-        "reserve_soc_verified": mode == 1 and mode in modes,
-        "reserve_soc_source": source if mode == 1 and mode in modes else None,
-        "work_mode_upper_soc_explicit": mode == 1
-        and mode in modes
-        and "soc_h" in self_data,
+        "reserve_soc_verified": mode == 1 and bool(self_settings),
+        "reserve_soc_source": source if mode == 1 and self_settings else None,
+        "work_mode_upper_soc_explicit": mode == 1 and 1 in modes,
     }
 
 

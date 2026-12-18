@@ -74,7 +74,11 @@ def _cutoff_diagnostics(manager):
         "status": status if status in statuses else "unavailable",
         "source": "android_action_1537",
         "last_error": _settings_error_diagnostics(manager, "cutoffs"),
-        "target_selected": getattr(manager, "target", None) is not None,
+        "target_selected": (
+            manager is not None
+            and manager.enabled
+            and manager._target("cutoffs") is not None
+        ),
         "discharge_cutoff_soc": number(values.get("sl")),
         "charge_cutoff_soc": number(values.get("sh")),
     }
@@ -121,7 +125,11 @@ def _device_settings_diagnostics(manager):
     status = getattr(manager, "status", {})
     return {
         "enabled": getattr(manager, "enabled", False) is True,
-        "target_selected": getattr(manager, "target", None) is not None,
+        "target_selected": (
+            manager is not None
+            and manager.enabled
+            and manager._target("lighting") is not None
+        ),
         **{
             feature: {
                 "status": (
@@ -179,6 +187,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict:
     """Expose selected numeric values; never export raw payloads or config data."""
     coordinator = entry.runtime_data
+    profile = getattr(getattr(coordinator, "client", None), "profile", "home")
     statuses = {
         "identified",
         "unresolved",
@@ -208,24 +217,27 @@ async def async_get_config_entry_diagnostics(
         poller = getattr(coordinator, "module_polling", None)
         telemetry = (
             {"telemetry": poller.diagnostics(inverter["id"], inverter_ports(inverter))}
-            if poller is not None
+            if profile == "home" and poller is not None
             else {}
         )
         inverters.append(
             {
                 **telemetry,
                 "model": inverter_model(inverter),
-                "queried_pv_ports": list(inverter_ports(inverter)),
+                "queried_pv_ports": (
+                    list(inverter_ports(inverter)) if profile == "home" else []
+                ),
                 "discovery": safe_discovery,
             }
         )
     data = getattr(coordinator, "data", None) or {}
     live = data.get("live", {})
     target, standalone_reason = standalone_hms_assessment(
-        getattr(coordinator, "device_tree", []), coordinator.inverters
+        getattr(coordinator, "device_tree", []),
+        coordinator.inverters,
+        station_id=getattr(coordinator, "station_id", None),
     )
     standalone = target is not None
-    profile = getattr(getattr(coordinator, "client", None), "profile", "home")
     sleep_controls = getattr(coordinator, "battery_sleep", None)
     direction = live.get("_enduser_battery_direction")
     direction = direction if isinstance(direction, dict) else {}
@@ -272,7 +284,12 @@ async def async_get_config_entry_diagnostics(
             "live_unavailable_reason": (
                 getattr(coordinator, "_live_unavailable_reason", None)
                 if getattr(coordinator, "_live_unavailable_reason", None)
-                in {"missing_uri", "live_no_measurements", "invalid_live_data"}
+                in {
+                    "missing_uri",
+                    "live_no_measurements",
+                    "invalid_live_data",
+                    "live_poll_delayed",
+                }
                 else None
             ),
             "battery_reads_applicable": getattr(
@@ -338,6 +355,12 @@ async def async_get_config_entry_diagnostics(
             "activity": battery_activity(live),
             "activity_source": (
                 enduser_activity_source if profile == "enduser" else "brs"
+            ),
+            "enduser_daily_energy_paused": (
+                getattr(coordinator, "_enduser_battery_direction_changed_today", False)
+                is True
+                if profile == "enduser"
+                else None
             ),
             "enduser_direction": (
                 {

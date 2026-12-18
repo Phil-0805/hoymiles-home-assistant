@@ -36,6 +36,27 @@ and server pauses are unchanged. HTTP 429 uses Retry-After; the account runtime
 retains its complete deadline even when scheduler wake-up delays are capped.
 An arbitrary cloud rejection with status 1 is not evidence of a rate limit.
 
+A connected Live reply needs at least one usable station measurement. If the
+bounded URI retry also returns a connected reply without measurements, the
+coordinator can continue with independently validated station access. Explicit
+offline replies and numeric zeros retain their meaning.
+
+For Enduser, a reply containing only a valid `dly`, or a connected reply with
+`dly` and no usable measurements, schedules the next Live request on the same
+URI. The three-second minimum still applies. These replies contain no sample
+for sensors or energy integration. Startup in this state requires independent
+station validation. Home and Installer retain their existing URI recovery.
+
+The coordinator retains the Live deadline and still wakes for station totals
+and background jobs even when the wait exceeds one minute. During the wait it
+marks the old measurements unavailable and clears the integration samples so
+the gap cannot add estimated energy.
+
+The Home PV-only capability lookup allows two retries after a temporary read
+failure, at one and three minutes after completion. The result is tied to the
+station and device tree. An absent capability in a successful response leaves
+the normal read paths in place.
+
 ## Live-wait correction in v0.6.1b5
 
 **Regression update:** the maintainer reports persistent unavailable entities

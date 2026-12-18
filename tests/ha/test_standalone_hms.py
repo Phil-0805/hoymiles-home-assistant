@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 import json
 import struct
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -146,7 +146,8 @@ async def test_standalone_output_keeps_preflight_and_full_readback(hass, change)
         )
         if change is None:
             api.async_write_output_power_settings.assert_awaited_once_with(
-                123, SETTINGS, 700
+                123, SETTINGS, 700,
+                guard=ANY,
             )
         api.async_write_cutoff_settings.assert_not_awaited()
     finally:

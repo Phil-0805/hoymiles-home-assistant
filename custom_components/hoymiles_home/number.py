@@ -92,6 +92,10 @@ class HoymilesBatteryReserveSocNumber(HoymilesEntity, NumberEntity):
             and settings.get("readable") is True
             and settings.get("writable") is True
             and settings.get("reserve_soc_verified") is True
+            and (
+                settings.get("request_method") != "station_action_83"
+                or settings.get("work_mode_upper_soc_explicit") is True
+            )
             and isinstance(active, dict)
             and isinstance(active.get("reserve_soc"), (int, float))
         )

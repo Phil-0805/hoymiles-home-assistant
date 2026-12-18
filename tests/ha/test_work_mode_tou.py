@@ -129,7 +129,7 @@ async def test_work_mode_write_does_not_poll_an_invalid_id(job_id):
     api._async_poll_station_setting_job = AsyncMock()
     with pytest.raises(HoymilesConnectionError, match="no command id"):
         await api.async_write_battery_settings(
-            123, 1, {"reserve_soc": 30}, request_method="station_action_83"
+            123, 1, {"reserve_soc": 30, "soc_h": 100}, request_method="station_action_83"
         )
     api._json.assert_awaited_once()
     api._async_poll_station_setting_job.assert_not_awaited()
@@ -148,7 +148,7 @@ async def test_work_mode_write_rejects_bad_input_then_does_not_resend_rejected_c
     api._json.assert_not_awaited()
     with pytest.raises(HoymilesConnectionError, match="write failed"):
         await api.async_write_battery_settings(
-            123, 1, {"reserve_soc": 30}, request_method="station_action_83"
+            123, 1, {"reserve_soc": 30, "soc_h": 100}, request_method="station_action_83"
         )
     api._json.assert_awaited_once()
     api._async_poll_station_setting_job.assert_awaited_once_with("job")

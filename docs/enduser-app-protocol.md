@@ -205,6 +205,13 @@ leave the affected nonzero directional measurement absent. An explicit zero
 remains zero without needing a direction. SOC must be finite and in 0..100.
 No Home `brs` code is copied or synthesized.
 
+A saved change to battery flow direction applies to live measurements after
+the integration reloads. If that day's battery totals were saved with a
+different direction, the calculated charge and discharge totals and their
+history copies remain unavailable until the next midnight in the station
+timezone. Household consumption continues independently. Older energy stores
+without a direction marker adopt the configured direction on their first save.
+
 The ES request uses `{sid,off_real:1}` for station totals. Only explicitly
 supplied finite, nonnegative `today_eq/month_eq/year_eq/total_eq` are exposed in
 Wh. Missing standard generation totals remain unavailable; `pv_eq` and other
@@ -213,10 +220,41 @@ installation still requires a device test.
 
 Enduser sensors are station-level monitoring only. Module entities, Home
 status-code/settings sensors and unsupported control options are omitted.
-The options page exposes only station timezone; an old stored PV2 selection
-cannot override the Enduser adapter. Existing stored control permissions cannot
-enable Home readers or writers. No periodic metadata reader is introduced;
-Live/totals intervals and shared HTTP limits remain unchanged.
+The options page exposes station timezone, flow direction and local history
+sampling. An old stored PV2 selection cannot override the Enduser adapter.
+Existing stored control permissions cannot enable Home readers or writers.
+Metadata is read on demand. Live checks honor the server delay, and station
+totals use their own interval within the shared HTTP budget.
+
+### Enduser V3.14.1 follow-up
+
+The Android V3.14.1 archive from the [APKPure download page](https://apkpure.net/s-miles-enduser/com.hm.hemaiClient1/download)
+was inspected on 2026-12-18. The XAPK manifest and base APK identify package
+`com.hm.hemaiClient1` and version code `2026111721`. The archive signature
+verified locally. Publisher authenticity has not been independently confirmed.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| XAPK | `d9d0d21bc4ba9e817d625ca7268d3f18a37adad3b5697bfde41378bbb72c26b2` |
+| Base APK | `6c619a838f822f49b0481d0c1452a72b529b73affe54d03d98d03a5478f9c3ed` |
+
+The ES Live callback reads `dly` even when `flow` is absent and schedules its
+next request on the same URI. HA keeps its three-second minimum and schedules
+these sampleless replies without an immediate URI lookup, while station totals
+continue independently. A later Live response can restore the measurements.
+
+The battery direction override applies when a reported flow edge supplies the
+direction. When the zero-grid power balance supplies it, the sign follows that
+balance.
+
+The ES screen also has a separate daily energy request. `PowerTab1FragmentV3Es.I1`
+uses the station-local date when available and `HttpHelper.G1` sends
+`{sid,mode:1,date}` to the station totals endpoint. Its callback displays
+`reflux_station_data.bms_in_eq` and `bms_out_eq` using the Wh formatter.
+This identifies a candidate source for HA daily battery energy. Device
+verification needs to establish the date-boundary behavior and compare Cloud
+values to the app before an existing HA sensor changes source. The integration
+continues to calculate its daily battery energy from Live samples.
 
 Synthetic tests cover exact login/body/headers, all three supported challenge
 versions, profile session isolation and shared pause, pagination, metadata

@@ -151,6 +151,10 @@ are blocked at the HTTP boundary and their background readers are not scheduled;
 unsupported option toggles are omitted. Even stored control permissions cannot
 enable these operations in the Installer profile.
 
+The Installer device tree registers inverter identity and model in Home
+Assistant's device registry. PV-input measurement entities are created for Home,
+where the integration supports the module chart reader.
+
 For testing v0.6.1b3: select the Installer
 account type, sign in once, choose/validate the plant and compare live PV/grid/
 load and energy totals against the official app. Report login, discovery,

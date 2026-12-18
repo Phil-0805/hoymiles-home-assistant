@@ -4,7 +4,7 @@ import asyncio
 from copy import deepcopy
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
@@ -62,11 +62,11 @@ def test_missing_defaults_and_out_of_app_range_never_enable_control(data):
 
 def test_mobile_missing_dtu_is_empty_and_never_inherits_web_fallback():
     tree = [{"type": 12, "sn": TARGET["dev_sn"]}]
-    assert light_target(tree, mobile_addressing=True) == {
+    assert light_target(tree, 123, mobile_addressing=True) == {
         "dev_sn": TARGET["dev_sn"],
         "dtu_sn": "",
     }
-    assert light_target(tree)["dtu_sn"] == TARGET["dev_sn"]
+    assert light_target(tree, 123)["dtu_sn"] == TARGET["dev_sn"]
 
 
 async def test_mobile_empty_dtu_is_transmitted_as_empty():
@@ -93,7 +93,7 @@ async def test_either_cutoff_preserves_other_fresh_app_threshold(
     _, api, manager = cutoffs
     api.async_cutoff_settings.side_effect = [fresh, expected]
     await manager.async_set_cutoff(field, value)
-    api.async_write_cutoff_settings.assert_awaited_once_with(TARGET, expected)
+    api.async_write_cutoff_settings.assert_awaited_once_with(TARGET, expected, guard=ANY)
     api.async_write_battery_settings.assert_not_awaited()
     api.async_battery_settings.assert_not_awaited()
     assert manager.cutoffs == expected
@@ -154,7 +154,8 @@ async def test_simultaneous_changes_serialize_fresh_pairs(cutoffs):
         await asyncio.sleep(0)
         return dict(state)
 
-    async def write(target, values):
+    async def write(target, values, *, guard):
+        guard()
         state.update(values)
 
     api.async_cutoff_settings.side_effect = read

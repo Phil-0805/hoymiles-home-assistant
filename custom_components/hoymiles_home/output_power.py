@@ -144,7 +144,9 @@ class OutputPowerSettings(DeviceSettings):
     @property
     def polling_paused(self):
         # No clock/zero-power heuristic, and never extend this gate to storage.
-        target = standalone_hms_target(self.get_tree(), self.get_inverters())
+        target = standalone_hms_target(
+            self.get_tree(), self.get_inverters(), station_id=self.station_id
+        )
         state = self.get_live_state()
         return target is not None and (
             state == "offline"
@@ -190,7 +192,9 @@ class OutputPowerSettings(DeviceSettings):
 
     def _target(self, feature):
         tree = self.get_tree()
-        standalone = standalone_hms_target(tree, self.get_inverters())
+        standalone = standalone_hms_target(
+            tree, self.get_inverters(), station_id=self.station_id
+        )
         if standalone is not None:
             return {"station_id": self.station_id, **standalone}
         return super()._target(feature)
@@ -254,6 +258,7 @@ class OutputPowerSettings(DeviceSettings):
         try:
             async with self.lock, asyncio.timeout(120):
                 self._check_controls()
+                station_id, tree = self.station_id, deepcopy(self.get_tree())
                 if self.output is None:
                     raise HoymilesConnectionError(
                         "Output power settings are unavailable"
@@ -263,8 +268,14 @@ class OutputPowerSettings(DeviceSettings):
                     raise HoymilesConnectionError(
                         "Output control target changed or is ambiguous"
                     )
+                def guard():
+                    self._check_write_context(feature, station_id, target)
+                    if self.get_tree() != tree:
+                        raise HoymilesConnectionError("Output control device tree changed")
+
                 cached = self.output
-                fresh = await self._read(feature)
+                fresh = await self._read(feature, target)
+                guard()
                 self._store(feature, fresh)
                 if (fresh["action"], fresh["phases"]) != (
                     cached["action"],
@@ -278,20 +289,13 @@ class OutputPowerSettings(DeviceSettings):
                 expected["values"]["total"] = value
                 if settings_equal(fresh, expected):
                     return
-                self._check_controls()
-                if self._target(feature) != target:
-                    raise HoymilesConnectionError(
-                        "Output control target changed during preflight"
-                    )
                 await self.client.async_write_output_power_settings(
-                    self.station_id, fresh, value
+                    station_id, fresh, value, guard=guard
                 )
                 for attempt in range(settings_runtime.READBACK_ATTEMPTS):
-                    if self.stopped:
-                        raise HoymilesConnectionError(
-                            "Output power controls were unloaded"
-                        )
-                    actual = await self._read(feature)
+                    guard()
+                    actual = await self._read(feature, target)
+                    guard()
                     self._store(feature, actual)
                     if settings_equal(actual, expected):
                         return

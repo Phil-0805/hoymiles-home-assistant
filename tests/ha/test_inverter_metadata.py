@@ -1,7 +1,7 @@
 """Regression coverage for model display and physical PV input discovery."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -54,7 +54,9 @@ async def test_two_input_entities_preserve_identifiers(hass):
     """The two-input model must not create PV3/PV4; existing PV IDs stay stable."""
     coordinator = HoymilesHomeCoordinator(hass, AsyncMock(), 123)
     coordinator.inverters = [{"id": 99, "model": "HMS-1000-2WB", "sn": "INV"}]
-    entry = SimpleNamespace(entry_id="existing_entry", data={"station_id": 123})
+    entry = SimpleNamespace(
+        entry_id="existing_entry", data={"station_id": 123}, async_on_unload=MagicMock()
+    )
     entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
@@ -83,7 +85,9 @@ async def test_two_input_entities_preserve_identifiers(hass):
 
 async def test_unknown_model_does_not_claim_2000w(hass):
     coordinator = HoymilesHomeCoordinator(hass, AsyncMock(), 123)
-    entry = SimpleNamespace(entry_id="existing_entry", data={"station_id": 123})
+    entry = SimpleNamespace(
+        entry_id="existing_entry", data={"station_id": 123}, async_on_unload=MagicMock()
+    )
     key, quota, unit, device_class = MODULE_SENSORS[0]
     entity = HoymilesModuleSensor(
         coordinator, entry, {"id": 99}, 1, key, quota, unit, device_class
@@ -94,7 +98,9 @@ async def test_unknown_model_does_not_claim_2000w(hass):
 async def test_six_input_hmt_adds_ports_without_changing_existing_ids(hass):
     coordinator = HoymilesHomeCoordinator(hass, AsyncMock(), 123)
     coordinator.inverters = [{"id": 99, "type": 3, "model_no": "HMT-2250-6T"}]
-    entry = SimpleNamespace(entry_id="existing_entry", data={"station_id": 123})
+    entry = SimpleNamespace(
+        entry_id="existing_entry", data={"station_id": 123}, async_on_unload=MagicMock()
+    )
     entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)

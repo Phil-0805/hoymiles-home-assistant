@@ -20,13 +20,16 @@ Settings are read every 30 minutes using the existing shared account request
 budget. Failed or unsupported settings do not prevent ordinary telemetry from
 working. Settings older than 60 minutes become unavailable. Light/display
 controls require exactly one explicitly identified AC battery controller in
-the station's device tree. Multiple controllers are not selected arbitrarily.
+the station's device tree. The controller must appear on a device topology path
+with a valid address and consistent station identity.
 The manufacturer web UI suppresses strip settings for serial prefixes 2805 and
 2806; this integration follows that restriction while retaining display support.
 Missing strip fields also disable strip controls.
 
 Each change takes a fresh snapshot under a lock, preserves other returned
 light/display fields, sends one write and verifies the entire result by readback.
+The transport checks permission and target again after acquiring the account
+budget. Readback is bound to the same target.
 No optimistic state or automatic repeat write is used. Readback can be attempted
 up to three times, three seconds apart. Avoid simultaneous app changes. A failed
 confirmation can mean that the cloud did not confirm a write that already
