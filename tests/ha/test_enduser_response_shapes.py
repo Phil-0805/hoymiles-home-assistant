@@ -97,12 +97,12 @@ async def test_normalization_keeps_all_device_identity_checks(tree):
 
 
 async def test_embedded_json_remains_bounded_and_not_repeatedly_decoded():
-    from custom_components.hoymiles_home.api import _decode_json
+    from custom_components.hoymiles_home.cloud_json import decode_json
     from unittest.mock import patch
 
-    with patch("custom_components.hoymiles_home.api.MAX_JSON_BYTES", 32):
+    with patch("custom_components.hoymiles_home.cloud_json.MAX_JSON_BYTES", 32):
         with pytest.raises(HoymilesConnectionError):
-            _decode_json("[" + "0," * 100 + "0]", allow_array=True)
+            decode_json("[" + "0," * 100 + "0]", allow_array=True)
     api = ready(ok(json.dumps(json.dumps({"id": 123, "classify": 5}))))
     with pytest.raises(HoymilesConnectionError):
         await api.async_device_tree(123)

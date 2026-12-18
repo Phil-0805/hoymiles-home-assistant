@@ -19,10 +19,10 @@ from .api import (
     HoymilesConnectionError,
     HoymilesHomeClient,
     HoymilesRateLimitError,
-    LiveDelay,
     microinverters,
 )
 from .battery_telemetry import BatteryTelemetryPoller
+from .live_payload import LiveDelay
 from .device_settings import DeviceSettings, read_retry_delay
 from .sleep_controls import BatterySleepControls
 from .output_power import OutputPowerSettings

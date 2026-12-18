@@ -7,6 +7,7 @@ import json
 import logging
 import re
 
+from .cloud_json import setting_integer
 from .errors import (
     HoymilesAuthError,
     HoymilesConnectionError,
@@ -42,17 +43,6 @@ def read_retry_delay(error, attempts):
     ):
         return None
     return READ_RETRY_DELAYS[attempts]
-
-
-def setting_integer(value, maximum):
-    """Accept the app's short decimal integer strings without accepting floats/bools."""
-    if (
-        isinstance(value, str)
-        and len(value) <= len(str(maximum))
-        and re.fullmatch(r"[0-9]+", value)
-    ):
-        value = int(value)
-    return value if type(value) is int and 0 <= value <= maximum else None
 
 
 def lighting_integer(key, value):
@@ -536,19 +526,16 @@ class DeviceSettings:
                     await self.client.async_write_light_display_settings(
                         station_id, target, expected, guard=guard
                     )
-                for attempt in range(READBACK_ATTEMPTS):
-                    guard()
-                    actual = await self._read(feature, target)
-                    guard()
-                    self._store(feature, actual)
+                def matches(actual):
                     snapshot = actual["snapshot"] if feature == "lighting" else actual
-                    if settings_equal(snapshot, expected):
-                        return
-                    if attempt + 1 < READBACK_ATTEMPTS:
-                        await asyncio.sleep(READBACK_DELAY)
-                raise HoymilesConnectionError(
-                    "Device did not confirm the requested settings"
-                )
+                    return settings_equal(snapshot, expected)
+
+                if not await self._async_readback_matches(
+                    feature, target, guard, matches
+                ):
+                    raise HoymilesConnectionError(
+                        "Device did not confirm the requested settings"
+                    )
         except (HoymilesConnectionError, HoymilesAuthError, TimeoutError) as err:
             self._failure(feature, err)
             if isinstance(err, TimeoutError):
@@ -559,6 +546,19 @@ class DeviceSettings:
         finally:
             if not self.stopped:
                 self.on_update()
+
+    async def _async_readback_matches(self, feature, target, guard, matches):
+        """Check each confirmation read against the original write context."""
+        for attempt in range(READBACK_ATTEMPTS):
+            guard()
+            actual = await self._read(feature, target)
+            guard()
+            self._store(feature, actual)
+            if matches(actual):
+                return True
+            if attempt + 1 < READBACK_ATTEMPTS:
+                await asyncio.sleep(READBACK_DELAY)
+        return False
 
     async def async_shutdown(self):
         self.stopped = True

@@ -4,6 +4,7 @@ Power is in W, energy in Wh. No Home relay codes or default measurements are
 invented. ES flow nodes: grid=1, battery=2, solar=4, load=10, charger=50.
 """
 
+from .cloud_json import setting_integer
 from .cloud_logging import CloudDiagnosticError
 from .const import (
     CONF_ENDUSER_FLOW_DIRECTION,
@@ -11,7 +12,6 @@ from .const import (
     ENDUSER_FLOW_DIRECTIONS,
 )
 from .telemetry import number
-from .device_settings import setting_integer
 
 ES_CLASSIFICATIONS = frozenset({4, 5, 100})
 SUPPORTED_CLASSIFICATIONS = ES_CLASSIFICATIONS | {1}

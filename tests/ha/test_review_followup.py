@@ -2,7 +2,7 @@
 
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from freezegun import freeze_time
 from homeassistant.helpers import device_registry as dr
@@ -46,6 +46,68 @@ def client(profile="home"):
     )
     api.async_ensure_login = AsyncMock()
     return api
+
+
+@pytest.mark.parametrize("feature", ["lighting", "output_power"])
+@pytest.mark.parametrize(
+    ("outcome", "reads", "sleeps"),
+    [("confirmed", 3, 1), ("exhausted", 4, 2), ("permission_revoked", 2, 1)],
+)
+async def test_readback_retries_reads_only_and_rechecks_permission(
+    hass, feature, outcome, reads, sleeps
+):
+    api = AsyncMock()
+    coordinator = HoymilesHomeCoordinator(
+        hass, api, SID, device_controls=True, battery_controls=True
+    )
+    coordinator.device_tree = [dict(CONTROLLER)]
+    if feature == "lighting":
+        manager = coordinator.device_settings
+        read = api.async_light_display_settings
+        write = api.async_write_light_display_settings
+        initial = LIGHTING
+        expected = {**LIGHTING, "ldb": 180}
+        set_value = manager.async_set_lighting
+        value = {"ldb": 180}
+        api.async_heating_settings.return_value = {"enable": 0}
+    else:
+        manager = coordinator.output_settings
+        read = api.async_output_power_settings
+        write = api.async_write_output_power_settings
+        initial = OUTPUT
+        expected = {**OUTPUT, "values": {"total": 700}}
+        set_value = manager.async_set_power
+        value = 700
+
+    read.return_value = initial
+    assert await manager._async_refresh()
+    api.reset_mock()
+    read.side_effect = [
+        initial,
+        initial,
+        expected if outcome == "confirmed" else initial,
+        initial,
+    ]
+
+    async def wait(_seconds):
+        if outcome == "permission_revoked":
+            coordinator.device_controls = coordinator.battery_controls = False
+
+    sleep = AsyncMock(side_effect=wait)
+    try:
+        with patch("custom_components.hoymiles_home.device_settings.asyncio.sleep", sleep):
+            if outcome == "confirmed":
+                await set_value(value)
+            else:
+                reason = "did not confirm" if outcome == "exhausted" else "disabled"
+                with pytest.raises(HoymilesConnectionError, match=reason):
+                    await set_value(value)
+        write.assert_awaited_once()
+        assert read.await_count == reads
+        assert sleep.await_count == sleeps
+        assert manager.available(feature) == (outcome == "confirmed")
+    finally:
+        await coordinator.async_shutdown()
 
 
 @pytest.mark.parametrize(

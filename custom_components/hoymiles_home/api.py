@@ -17,17 +17,8 @@ from argon2.low_level import Type, hash_secret_raw
 
 from .battery_telemetry import parse_battery_temperatures
 from .device_settings import (
-    device_address,
-    parse_cutoffs,
     parse_heating,
     parse_lighting,
-    setting_integer,
-)
-from .output_power import (
-    output_phases,
-    output_write_data,
-    parse_output_settings,
-    validate_output_settings,
 )
 from .battery import (
     BatterySettingsError,
@@ -51,7 +42,6 @@ from .const import (
     BATTERY_USER_SETTINGS_URLS,
     DATA_BASE_URL,
     STATION_SETTING_READ_URL,
-    STATION_SETTING_STATUS_URL,
     STATION_SETTING_WRITE_URL,
     TOKEN_LIFETIME,
     USER_AGENT,
@@ -61,7 +51,6 @@ from .const import (
     WORK_MODE_SETTINGS_ACTION,
 )
 from .protobuf import ProtobufDecodeError, latest_module_samples
-from .telemetry import has_live_measurements, number
 from .inverter import inverter_model, model_metadata_reason
 from .module_data import MAX_MODULE_BYTES, decode_module_snapshot
 from .micro_data import MICRO_QUOTAS, decode_micro_details
@@ -76,14 +65,22 @@ from .cloud_logging import (
     cloud_failure_reason,
     work_mode_response_summary,
 )
+from .cloud_json import async_read_json, decode_json, setting_integer
 from .cloud_runtime import AccountRuntime, retry_delay
+from .home_commands import (
+    async_cutoff_command,
+    async_poll_station_setting_job,
+    async_read_output_power,
+    async_write_output_power,
+    device_setting_address,
+)
 from .enduser import (
     ES_CLASSIFICATIONS,
     SUPPORTED_CLASSIFICATIONS,
     normalize_tree as normalize_enduser_tree,
-    parse_live as parse_enduser_live,
     parse_totals as parse_enduser_totals,
 )
+from .live_payload import LiveDelay, assess_live_payload
 from .errors import (
     HoymilesError,
     HoymilesAuthError,
@@ -92,9 +89,6 @@ from .errors import (
     HoymilesSettingsError,
     HoymilesTelemetryError,
 )
-
-MAX_JSON_BYTES = 8 * 1024 * 1024
-MAX_JSON_DEPTH = 32
 
 _WEB_STATION_LIST = f"{DATA_BASE_URL}/pvm/api/0/station/select_by_page"
 _WEB_DEVICE_TREE = f"{DATA_BASE_URL}/pvm/api/0/station/select_device_of_tree"
@@ -156,53 +150,6 @@ _STATION_PROTOCOLS = {
         live_uri_routes=_WEB_LIVE_URI_ROUTES,
     ),
 }
-
-
-async def _bounded_json(response) -> dict[str, Any]:
-    """Limit decoded HTTP bytes and nesting before recursive payload consumers."""
-    chunks, size = [], 0
-    async for chunk in response.content.iter_chunked(65536):
-        size += len(chunk)
-        if size > MAX_JSON_BYTES:
-            raise HoymilesConnectionError("JSON response exceeds size limit")
-        chunks.append(chunk)
-    return _decode_json(b"".join(chunks))
-
-
-def _decode_json(raw: bytes | str, *, allow_array: bool = False) -> Any:
-    """Apply the same limits to HTTP bodies and JSON embedded in text fields."""
-    try:
-        size = len(raw.encode("utf-8")) if isinstance(raw, str) else len(raw)
-        if size > MAX_JSON_BYTES:
-            raise HoymilesConnectionError("JSON response exceeds size limit")
-        data = json.loads(raw)
-    except (ValueError, UnicodeError, RecursionError):
-        raise CloudDiagnosticError("invalid_json", "Invalid JSON response") from None
-    if not isinstance(data, (dict, list) if allow_array else dict):
-        raise CloudDiagnosticError("unexpected_response", "Unexpected API response")
-    pending = [(data, 0)]
-    while pending:
-        value, depth = pending.pop()
-        if depth > MAX_JSON_DEPTH:
-            raise HoymilesConnectionError("JSON response exceeds nesting limit")
-        if isinstance(value, dict):
-            pending.extend(
-                (item, depth + 1)
-                for item in value.values()
-                if isinstance(item, (dict, list))
-            )
-        elif isinstance(value, list):
-            pending.extend(
-                (item, depth + 1) for item in value if isinstance(item, (dict, list))
-            )
-    return data
-
-
-@dataclass(frozen=True)
-class LiveDelay:
-    """The live endpoint asked us to wait without supplying a measurement."""
-
-    milliseconds: int
 
 
 class HoymilesHomeClient:
@@ -434,7 +381,7 @@ class HoymilesHomeClient:
                             url = target
                             continue
                         response.raise_for_status()
-                        data = await _bounded_json(response)
+                        data = await async_read_json(response)
                         break
         except ClientResponseError as err:
             # HTTP status is numeric; response text, URLs and headers are omitted.
@@ -675,7 +622,7 @@ class HoymilesHomeClient:
             return tree or []
         if enduser:
             if isinstance(tree, str):
-                tree = _decode_json(tree, allow_array=True)
+                tree = decode_json(tree, allow_array=True)
             tree = normalize_enduser_tree(tree)
             try:
                 self._validate_monitoring_tree(tree, station_id)
@@ -967,7 +914,7 @@ class HoymilesHomeClient:
                     )
                 )
                 if isinstance(data, str):
-                    data = _decode_json(data)
+                    data = decode_json(data)
                 if not isinstance(data, dict):
                     raise CloudDiagnosticError(
                         "invalid_enduser_metadata", "Invalid Enduser station metadata"
@@ -1164,85 +1111,43 @@ class HoymilesHomeClient:
                 if _attempt:
                     raise
                 continue
-            connection = (
-                number(payload.get("con")) if isinstance(payload, dict) else None
-            )
-            legacy = (
-                not enduser
-                and isinstance(payload, dict)
-                and "con" not in payload
-                and isinstance(payload.get("flow"), list)
-            )
-            samples_missing = False
-            enduser_delay = (
-                setting_integer(payload.get("dly"), 2**63 - 1)
-                if enduser and isinstance(payload, dict)
-                else None
-            )
-            if isinstance(payload, dict) and (connection in (0, 1) or legacy):
-                power_key = "es" if classification in ES_CLASSIFICATIONS else "power"
-                power = payload.get(power_key)
-                if enduser and not (connection == 1 and power is None):
-                    try:
-                        payload = parse_enduser_live(
-                            payload,
-                            classification,
-                            reverse_battery_flow=station_id
-                            == self._reverse_battery_flow_for,
-                            reverse_grid_flow=station_id == self._reverse_grid_flow_for,
-                        )
-                    except CloudDiagnosticError:
-                        self._cloud_report("live_data", "invalid_live_data")
-                        raise
-                if connection == 0 or (
-                    has_live_measurements(payload)
-                    and not (enduser and power is None)
+            try:
+                outcome = assess_live_payload(
+                    payload,
+                    self.profile,
+                    classification,
+                    reverse_battery_flow=station_id == self._reverse_battery_flow_for,
+                    reverse_grid_flow=station_id == self._reverse_grid_flow_for,
+                )
+            except CloudDiagnosticError:
+                self._cloud_report("live_data", "invalid_live_data")
+                raise
+            if isinstance(outcome, LiveDelay):
+                return outcome
+            if isinstance(outcome, dict):
+                if delay_hint_retried:
+                    CLOUD_LOGGER.debug(
+                        "Cloud live retry recovered: stage=live_data first_sample=delay_without_telemetry"
+                    )
+                if (
+                    self._cloud_log_states.pop(("live_data", "invalid_live_data"), None)
+                    is not None
                 ):
-                    if delay_hint_retried:
-                        CLOUD_LOGGER.debug(
-                            "Cloud live retry recovered: stage=live_data first_sample=delay_without_telemetry"
-                        )
-                    if (
-                        self._cloud_log_states.pop(
-                            ("live_data", "invalid_live_data"), None
-                        )
-                        is not None
-                    ):
-                        CLOUD_LOGGER.debug(
-                            "Cloud request recovered: stage=live_data previous_reason=invalid_live_data recovery_scope=%s",
-                            "later_refresh" if previous_invalid_refresh else "same_refresh",
-                        )
-                    return payload
-                samples_missing = connection == 1 and (
-                    power is None or isinstance(power, dict)
-                )
-            if enduser_delay is not None and (samples_missing or set(payload) == {"dly"}):
-                # The Enduser callbacks keep polling this URI after dly, even
-                # when the response has no usable measurement.
-                return LiveDelay(enduser_delay)
-            has_delay_hint = (
-                isinstance(payload, dict)
-                and not any(key in payload for key in ("flow", "con", "power"))
-                and type(payload.get("dly")) is int
-                and 0 <= payload["dly"] <= 2**63 - 1
-            )
-            # Confirm data absence twice before allowing independently validated
-            # setup. The mobile Home protocol also uses empty and delay-only replies.
-            if (
-                samples_missing
-                or (
-                    self.supports_home_features
-                    and isinstance(payload, dict)
-                    and (not payload or set(payload) == {"dly"} and has_delay_hint)
-                )
-            ):
+                    CLOUD_LOGGER.debug(
+                        "Cloud request recovered: stage=live_data previous_reason=invalid_live_data recovery_scope=%s",
+                        "later_refresh" if previous_invalid_refresh else "same_refresh",
+                    )
+                return outcome
+            # Confirm data absence twice before allowing independently validated setup.
+            if outcome.sampleless:
                 sampleless_replies += 1
-            if _attempt == 0 and has_delay_hint:
-                # Do not call a successful bounded recovery a failed refresh.
-                # A second invalid reply still fails normally below.
+            if _attempt == 0 and outcome.delay_hint:
+                # The second invalid reply still fails if bounded recovery finds no sample.
                 delay_hint_retried = True
             else:
-                self._cloud_report("live_data", "invalid_live_data", {"data": payload})
+                self._cloud_report(
+                    "live_data", "invalid_live_data", {"data": outcome.payload}
+                )
             self._live_uri = None
         if sampleless_replies == 2:
             raise CloudDiagnosticError(
@@ -1434,25 +1339,7 @@ class HoymilesHomeClient:
         raise HoymilesConnectionError("Battery settings request timed out")
 
     async def _async_poll_station_setting_job(self, job_id: str) -> dict[str, Any]:
-        """Poll the command-status endpoint used by the current Home app."""
-        for _attempt in range(BATTERY_SETTINGS_MAX_POLLS):
-            await asyncio.sleep(BATTERY_SETTINGS_POLL_INTERVAL)
-            response = await self._json(STATION_SETTING_STATUS_URL, {"id": job_id})
-            status = self._unwrap(response)
-            if isinstance(status, str):
-                status = _decode_json(status)
-            if not isinstance(status, dict):
-                raise HoymilesConnectionError("Work mode returned an invalid status")
-            code = setting_integer(status.get("code"), 2**31 - 1)
-            if code is None:
-                raise HoymilesSettingsError(
-                    "invalid_settings", "Invalid station command status", status
-                )
-            status = {**status, "code": code}
-            if code == 2:
-                continue
-            return status
-        raise HoymilesConnectionError("Work mode request timed out")
+        return await async_poll_station_setting_job(self._json, self._unwrap, job_id)
 
     async def _async_work_mode_settings(self, station_id: int) -> dict[str, Any]:
         """Read the real Eigenverbrauch settings exactly as the Home app does."""
@@ -1719,7 +1606,7 @@ class HoymilesHomeClient:
                 )
             )
             if isinstance(status, str):
-                status = _decode_json(status)
+                status = decode_json(status)
             code = (
                 setting_integer(status.get("code"), 4)
                 if isinstance(status, dict)
@@ -1742,96 +1629,44 @@ class HoymilesHomeClient:
         )
 
     async def async_output_power_settings(self, station_id):
-        """Select the output action only from an explicit phase response."""
-        await self.async_ensure_login()
-        phases = self._unwrap(
-            await self._json(
-                f"{DATA_BASE_URL}/pvmc/api/0/station/phase/type_s_c",
-                {"sid": station_id},
-            )
+        return await async_read_output_power(
+            self._async_submit_station_setting,
+            self._async_poll_station_setting_job,
+            station_id,
         )
-        phases = output_phases(phases)
-        action = 1532 if phases else 84
-        # Both app and web read action 1532 with sid only; type=0 belongs
-        # exclusively to the output write, not the settings read.
-        result = await self._async_output_power_action(station_id, action, {})
-        if isinstance(result, str):
-            try:
-                result = _decode_json(result)
-            except HoymilesConnectionError:
-                raise HoymilesSettingsError(
-                    "invalid_json", "Invalid output power JSON"
-                ) from None
-        return parse_output_settings(result, phases)
 
     async def async_write_output_power_settings(
         self, station_id, settings, value, *, guard=None
     ):
-        settings = validate_output_settings(settings)
-        data = output_write_data(settings, value)
-        await self._async_output_power_action(
-            station_id, settings["action"], data, write=True, guard=guard
-        )
-
-    async def _async_output_power_action(
-        self, station_id, action, data, *, write=False, guard=None
-    ):
-        if type(action) is not int or action not in (84, 1532):
-            raise HoymilesConnectionError("Unsupported output power action")
-        await self.async_ensure_login()
-        response = await self._json(
-            STATION_SETTING_WRITE_URL if write else STATION_SETTING_READ_URL,
-            {"action": action, "data": {**data, "sid": station_id}},
+        await async_write_output_power(
+            self._async_submit_station_setting,
+            self._async_poll_station_setting_job,
+            station_id,
+            settings,
+            value,
             guard=guard,
         )
-        job_id = self._unwrap(response)
-        if type(job_id) not in (str, int) or not str(job_id) or len(str(job_id)) > 256:
-            raise HoymilesSettingsError(
-                "invalid_command_id", "Output power command returned no id"
-            )
-        result = await self._async_poll_station_setting_job(str(job_id))
-        if type(result.get("code")) is not int or result["code"] != 0:
-            raise HoymilesSettingsError(
-                "command_failed", "Output power command failed", result
-            )
-        return result.get("data")
+
+    async def _async_submit_station_setting(self, url, payload, *, guard=None):
+        await self.async_ensure_login()
+        return self._unwrap(await self._json(url, payload, guard=guard))
 
     async def async_cutoff_settings(self, target):
-        """Mirror DisChargeActivity's device-addressed action 1537 read."""
-        result = await self._async_cutoff_action(target, {})
-        if isinstance(result, str):
-            try:
-                result = _decode_json(result)
-            except HoymilesConnectionError:
-                raise HoymilesSettingsError(
-                    "invalid_json", "Invalid battery cutoff JSON"
-                ) from None
-        return parse_cutoffs(result)
+        return await async_cutoff_command(
+            self._async_submit_station_setting,
+            self._async_poll_station_setting_job,
+            target,
+        )
 
     async def async_write_cutoff_settings(self, target, settings, *, guard=None):
-        await self._async_cutoff_action(
-            target, parse_cutoffs(settings), write=True, guard=guard
-        )
-
-    async def _async_cutoff_action(self, target, data, *, write=False, guard=None):
-        addressing = self._light_target_payload(target, allow_empty_dtu=True)
-        await self.async_ensure_login()
-        response = await self._json(
-            STATION_SETTING_WRITE_URL if write else STATION_SETTING_READ_URL,
-            {"action": 1537, **addressing, "data": data},
+        await async_cutoff_command(
+            self._async_submit_station_setting,
+            self._async_poll_station_setting_job,
+            target,
+            write=True,
+            settings=settings,
             guard=guard,
         )
-        job_id = self._unwrap(response)
-        if type(job_id) not in (str, int) or not str(job_id) or len(str(job_id)) > 256:
-            raise HoymilesSettingsError(
-                "invalid_command_id", "Battery cutoff command returned no id"
-            )
-        result = await self._async_poll_station_setting_job(str(job_id))
-        if type(result.get("code")) is not int or result["code"] != 0:
-            raise HoymilesSettingsError(
-                "command_failed", "Battery cutoff command failed", result
-            )
-        return result.get("data")
 
     async def _async_device_settings_action(self, payload, *, write=False, guard=None):
         """Use the manufacturer's device-settings transport, never a guessed station action."""
@@ -1862,7 +1697,7 @@ class HoymilesHomeClient:
                 )
             )
             if isinstance(status, str):
-                status = _decode_json(status)
+                status = decode_json(status)
             if not isinstance(status, dict) or type(status.get("code")) is not int:
                 raise HoymilesSettingsError(
                     "invalid_settings", "Invalid device settings status", status
@@ -1891,28 +1726,14 @@ class HoymilesHomeClient:
             guard=guard,
         )
 
-    @staticmethod
-    def _light_target_payload(target, *, allow_empty_dtu=False):
-        if (
-            not isinstance(target, dict)
-            or set(target) != {"dev_sn", "dtu_sn"}
-            or not all(
-                (allow_empty_dtu and key == "dtu_sn" and value == "")
-                or device_address(value)
-                for key, value in target.items()
-            )
-        ):
-            raise HoymilesConnectionError("Invalid light/display target")
-        return dict(target)
-
     async def async_light_display_settings(self, station_id, target):
-        addressing = self._light_target_payload(target)
+        addressing = device_setting_address(target)
         data = await self._async_device_settings_action(
             {"action": 1529, **addressing, "sid": station_id},
         )
         if isinstance(data, str):
             try:
-                data = _decode_json(data)
+                data = decode_json(data)
             except HoymilesConnectionError:
                 raise HoymilesSettingsError(
                     "invalid_json", "Invalid light/display JSON"
@@ -1930,7 +1751,7 @@ class HoymilesHomeClient:
     async def async_write_light_display_settings(
         self, station_id, target, settings, *, guard=None
     ):
-        addressing = self._light_target_payload(target)
+        addressing = device_setting_address(target)
         parse_lighting(settings, addressing)
         await self._async_device_settings_action(
             {

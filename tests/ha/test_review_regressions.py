@@ -87,7 +87,7 @@ def response_client(raw):
 )
 async def test_json_response_size_and_nesting_are_bounded(raw):
     api, response = response_client(raw)
-    with patch("custom_components.hoymiles_home.api.MAX_JSON_BYTES", 1024, create=True):
+    with patch("custom_components.hoymiles_home.cloud_json.MAX_JSON_BYTES", 1024):
         with pytest.raises(HoymilesConnectionError):
             await api._json("https://neapi.hoymiles.com/test", {})
     response.json.assert_not_awaited()
