@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 
@@ -73,7 +73,8 @@ async def test_mixed_numeric_response_types_confirm_one_write(hass):
     with patch("custom_components.hoymiles_home.device_settings.READBACK_ATTEMPTS", 1):
         await manager.async_set_lighting({"ldb": 255})
     api.async_write_light_display_settings.assert_awaited_once_with(
-        123, TARGET, {**RAW, "ldb": 255}
+        123, TARGET, {**RAW, "ldb": 255},
+        guard=ANY,
     )
     assert manager.available("lighting")
     await coordinator.async_shutdown()

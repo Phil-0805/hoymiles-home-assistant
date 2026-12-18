@@ -205,6 +205,13 @@ leave the affected nonzero directional measurement absent. An explicit zero
 remains zero without needing a direction. SOC must be finite and in 0..100.
 No Home `brs` code is copied or synthesized.
 
+A saved change to battery flow direction applies to live measurements after
+the integration reloads. If that day's battery totals were saved with a
+different direction, the calculated charge and discharge totals and their
+history copies remain unavailable until the next midnight in the station
+timezone. Household consumption continues independently. Older energy stores
+without a direction marker adopt the configured direction on their first save.
+
 The ES request uses `{sid,off_real:1}` for station totals. Only explicitly
 supplied finite, nonnegative `today_eq/month_eq/year_eq/total_eq` are exposed in
 Wh. Missing standard generation totals remain unavailable; `pv_eq` and other
@@ -213,10 +220,11 @@ installation still requires a device test.
 
 Enduser sensors are station-level monitoring only. Module entities, Home
 status-code/settings sensors and unsupported control options are omitted.
-The options page exposes only station timezone; an old stored PV2 selection
-cannot override the Enduser adapter. Existing stored control permissions cannot
-enable Home readers or writers. No periodic metadata reader is introduced;
-Live/totals intervals and shared HTTP limits remain unchanged.
+The options page exposes station timezone, flow direction and local history
+sampling. An old stored PV2 selection cannot override the Enduser adapter.
+Existing stored control permissions cannot enable Home readers or writers.
+Metadata is read on demand. Live checks honor the server delay, and station
+totals use their own interval within the shared HTTP budget.
 
 Synthetic tests cover exact login/body/headers, all three supported challenge
 versions, profile session isolation and shared pause, pagination, metadata

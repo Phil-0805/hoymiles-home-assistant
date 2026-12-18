@@ -354,6 +354,11 @@ MODULE_SENSORS = (
         SensorDeviceClass.CURRENT,
     ),
 )
+INVERTER_DETAIL_SENSORS = (
+    ("temperature", UnitOfTemperature.CELSIUS, SensorDeviceClass.TEMPERATURE),
+    ("frequency", UnitOfFrequency.HERTZ, SensorDeviceClass.FREQUENCY),
+    ("voltage", UnitOfElectricPotential.VOLT, SensorDeviceClass.VOLTAGE),
+)
 
 
 def _station_parent_id(coordinator, entry):
@@ -366,6 +371,17 @@ def _station_parent_id(coordinator, entry):
     return parent.id if parent is not None else None
 
 
+def _inverter_device_info(coordinator, entry, inverter):
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"inverter_{inverter['id']}")},
+        manufacturer="Hoymiles",
+        name="Hoymiles microinverter",
+        model=inverter_model(inverter),
+        serial_number=inverter.get("sn"),
+        via_device_id=_station_parent_id(coordinator, entry),
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: HoymilesConfigEntry,
@@ -373,9 +389,8 @@ async def async_setup_entry(
 ) -> None:
     """Set up sensor entities."""
     coordinator = entry.runtime_data
-    enduser = (
-        getattr(getattr(coordinator, "client", None), "profile", "home") == "enduser"
-    )
+    profile = getattr(coordinator.client, "profile", "home")
+    enduser = profile == "enduser"
     entities: list[SensorEntity] = [
         HoymilesStationSensor(coordinator, entry, description)
         for description in STATION_SENSORS
@@ -390,39 +405,59 @@ async def async_setup_entry(
                 if source.entity_description.key in HISTORY_SENSOR_KEYS
             ]
         )
-    for inverter in coordinator.inverters:
-        if enduser:
-            continue  # No evidenced Enduser module-chart implementation yet.
-        for port in inverter_ports(inverter):
-            for key, quota, unit, device_class in MODULE_SENSORS:
-                entities.append(
-                    HoymilesModuleSensor(
-                        coordinator,
-                        entry,
-                        inverter,
-                        port,
-                        key,
-                        quota,
-                        unit,
-                        device_class,
-                    )
-                )
-        if coordinator.inverter_details:
-            for key, unit, device_class in (
-                (
-                    "temperature",
-                    UnitOfTemperature.CELSIUS,
-                    SensorDeviceClass.TEMPERATURE,
-                ),
-                ("frequency", UnitOfFrequency.HERTZ, SensorDeviceClass.FREQUENCY),
-                ("voltage", UnitOfElectricPotential.VOLT, SensorDeviceClass.VOLTAGE),
-            ):
-                entities.append(
-                    HoymilesInverterDetailSensor(
-                        coordinator, entry, inverter, key, unit, device_class
-                    )
-                )
     async_add_entities(entities)
+    if coordinator.home_features or profile == "installer":
+        added_ports = set()
+        added_details = set()
+        last_inverters = None
+
+        @callback
+        def register_inverters():
+            nonlocal last_inverters
+            if coordinator.inverters is last_inverters:
+                return
+            last_inverters = coordinator.inverters
+            if profile == "installer":
+                registry = dr.async_get(hass)
+                for inverter in last_inverters:
+                    registry.async_get_or_create(
+                        config_entry_id=entry.entry_id,
+                        **_inverter_device_info(coordinator, entry, inverter),
+                    )
+                return
+            new = []
+            for inverter in last_inverters:
+                identity = inverter["id"]
+                for port in inverter_ports(inverter):
+                    if (identity, port) in added_ports:
+                        continue
+                    added_ports.add((identity, port))
+                    new.extend(
+                        HoymilesModuleSensor(
+                            coordinator,
+                            entry,
+                            inverter,
+                            port,
+                            key,
+                            quota,
+                            unit,
+                            device_class,
+                        )
+                        for key, quota, unit, device_class in MODULE_SENSORS
+                    )
+                if coordinator.inverter_details and identity not in added_details:
+                    added_details.add(identity)
+                    for key, unit, device_class in INVERTER_DETAIL_SENSORS:
+                        new.append(
+                            HoymilesInverterDetailSensor(
+                                coordinator, entry, inverter, key, unit, device_class
+                            )
+                        )
+            if new:
+                async_add_entities(new)
+
+        entry.async_on_unload(coordinator.async_add_listener(register_inverters))
+        register_inverters()
     if coordinator.battery_telemetry.enabled:
         known_batteries = set()
 
@@ -718,14 +753,7 @@ class HoymilesModuleSensor(HoymilesEntity, SensorEntity):
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
         self._attr_unique_id = f"{entry.entry_id}_{self._inverter_id}_pv{port}_{key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"inverter_{self._inverter_id}")},
-            manufacturer="Hoymiles",
-            name="Hoymiles microinverter",
-            model=inverter_model(inverter),
-            serial_number=inverter.get("sn"),
-            via_device_id=_station_parent_id(coordinator, entry),
-        )
+        self._attr_device_info = _inverter_device_info(coordinator, entry, inverter)
 
     @property
     def available(self) -> bool:
@@ -789,13 +817,7 @@ class HoymilesInverterDetailSensor(HoymilesEntity, SensorEntity):
         }[key]
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"inverter_{inverter['id']}")},
-            manufacturer="Hoymiles",
-            name="Hoymiles microinverter",
-            model=inverter_model(inverter),
-            via_device_id=_station_parent_id(coordinator, entry),
-        )
+        self._attr_device_info = _inverter_device_info(coordinator, entry, inverter)
 
     @property
     def available(self):

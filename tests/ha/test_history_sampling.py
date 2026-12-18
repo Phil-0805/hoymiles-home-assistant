@@ -143,7 +143,10 @@ async def test_off_or_invalid_option_creates_no_history_entities(hass, value):
     coordinator = HoymilesHomeCoordinator(hass, MagicMock(profile="home"), 123)
     coordinator.battery_telemetry.enabled = False
     entry = SimpleNamespace(
-        **vars(ENTRY), runtime_data=coordinator, options={"history_interval": value}
+        **vars(ENTRY),
+        runtime_data=coordinator,
+        options={"history_interval": value},
+        async_on_unload=MagicMock(),
     )
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
@@ -183,7 +186,10 @@ async def test_only_selected_station_measurements_get_history_copies(hass, profi
     await async_setup_entry(
         hass,
         SimpleNamespace(
-            **vars(ENTRY), runtime_data=coordinator, options={"history_interval": "15"}
+            **vars(ENTRY),
+            runtime_data=coordinator,
+            options={"history_interval": "15"},
+            async_on_unload=MagicMock(),
         ),
         entities.extend,
     )

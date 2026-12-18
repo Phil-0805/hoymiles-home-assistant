@@ -138,7 +138,9 @@ async def test_home_tree_is_enriched_before_entities_are_created(hass):
     with patch.object(coordinator, "_async_refresh_battery_settings", new=AsyncMock()):
         coordinator.data = await coordinator._async_update_data()
         await hass.async_block_till_done()
-    entry = SimpleNamespace(entry_id="existing", data={"station_id": 123})
+    entry = SimpleNamespace(
+        entry_id="existing", data={"station_id": 123}, async_on_unload=MagicMock()
+    )
     entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)

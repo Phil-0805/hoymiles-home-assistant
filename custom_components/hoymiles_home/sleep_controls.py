@@ -83,7 +83,7 @@ class BatterySleepControls:
             return "unsupported_profile"
         if not c.sleep_controls:
             return "disabled"
-        if c._stopped:
+        if not c.controls_active:
             return "stopped"
         return assess_sleep_target(c.device_tree, c.station_id)[1]
 

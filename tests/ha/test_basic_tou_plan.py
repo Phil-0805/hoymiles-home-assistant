@@ -146,7 +146,8 @@ async def test_switch_uses_fresh_zero_id_plan_preserves_all_fields_and_confirms_
     await coordinator.async_set_battery_mode(8)
     sent = api.async_write_battery_settings.await_args
     assert sent.args == (123, 8, {"tou_settings": {"mode": 2, "data": fresh["k_2"]}})
-    assert sent.kwargs == {"request_method": "station_action_83"}
+    assert sent.kwargs["request_method"] == "station_action_83"
+    assert callable(sent.kwargs["guard"])
     api.async_write_battery_settings.assert_awaited_once()
     assert coordinator.battery_settings["mode"] == 8
     await coordinator.async_shutdown()
@@ -186,5 +187,6 @@ async def test_zero_id_command_uses_existing_station_transport_and_exact_fresh_p
             "action": 83,
             "data": {"sid": 123, "mode": 3, "data": {"mode": 2, "data": tou["k_2"]}},
         },
+        guard=None,
     )
     api._async_poll_station_setting_job.assert_awaited_once_with("synthetic-job")

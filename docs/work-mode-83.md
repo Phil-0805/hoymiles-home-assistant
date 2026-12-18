@@ -42,6 +42,10 @@ present in the selected read layout; the historical parser default of 100 does
 not establish upper-limit capability. The control preserves the freshly read
 lower limit, rejects unsupported/TOU modes and never retries the write.
 
+If action 83 supplies only `soc_l`, the integration can display that value.
+Changing reserve SOC or switching to self-consumption requires both explicit
+SOC limits in the fresh response because the write sends them together.
+
 App screenshots identify the feature and its percentage unit; they do not prove
 command availability on every device. The new control still needs device/app
 validation before being described as verified on a particular model.

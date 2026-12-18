@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import ANY, AsyncMock
 
 import pytest
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -122,7 +122,7 @@ async def test_retained_output_uses_fresh_maximum_and_full_readback_once(hass, f
         freezer.move_to("2026-11-13 05:00:00+00:00")
         assert manager.display_status() == "last_confirmed"
         await manager.async_set_power(800)
-        api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 800)
+        api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 800, guard=ANY)
         assert manager.output == confirmed
         assert manager.display_status() == "current"
     finally:

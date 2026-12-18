@@ -290,7 +290,8 @@ async def test_details_are_routed_only_to_known_inverter_and_expire(hass, freeze
     await async_setup_entry(
         hass,
         SimpleNamespace(
-            entry_id="test", data={"station_id": 123}, runtime_data=coordinator
+            entry_id="test", data={"station_id": 123}, runtime_data=coordinator,
+            async_on_unload=MagicMock(),
         ),
         entities.extend,
     )

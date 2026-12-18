@@ -4,7 +4,7 @@ import asyncio
 from copy import deepcopy
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
@@ -108,7 +108,7 @@ async def test_single_write_uses_fresh_lower_maximum(output):
     actual = parse_output_settings({"power": 700, "max_power": 800}, [])
     api.async_output_power_settings.side_effect = [fresh, actual]
     await manager.async_set_power(700)
-    api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 700)
+    api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 700, guard=ANY)
     assert manager.output == actual
     api.async_write_cutoff_settings.assert_not_awaited()
 
@@ -132,7 +132,7 @@ async def test_phase_write_uses_fresh_counterpart_values(output):
     )
     api.async_output_power_settings.side_effect = [fresh, actual]
     await manager.async_set_power(1500)
-    api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 1500)
+    api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 1500, guard=ANY)
 
 
 async def test_changed_phase_layout_blocks_a_write(output):
@@ -374,7 +374,7 @@ async def test_string_numbers_round_trip_with_fresh_limits_and_counterpart(outpu
     actual = parse_output_settings({"power": "700", "max_power": "800"}, [])
     api.async_output_power_settings.side_effect = [fresh, actual]
     await manager.async_set_power(700)
-    api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 700)
+    api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 700, guard=ANY)
     assert manager.output == actual
 
 
@@ -463,7 +463,7 @@ async def test_observed_stored_2000_with_allowed_800_remains_readable_and_can_be
         parse_output_settings({**observed, "power": 800}, []),
     ]
     await entity.async_set_native_value(800)
-    api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 800)
+    api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 800, guard=ANY)
     assert entity.native_value == 800
 
 

@@ -1,6 +1,6 @@
 """Remove b2 app-cutoff identities while preserving independent mode SOC data."""
 
-from unittest.mock import AsyncMock
+from unittest.mock import ANY, AsyncMock
 
 import pytest
 from homeassistant.helpers import entity_registry as er
@@ -37,7 +37,8 @@ def settings(lower=12, upper=95):
 )
 def test_default_upper_bound_is_not_explicit_mode_evidence(data):
     parsed = parse_work_mode_settings({"code": 0, "data": data})
-    assert parsed["active_settings"]["soc_h"] == 100
+    assert "soc_h" not in parsed["active_settings"]
+    assert parsed["writable"] is False
     assert not parsed["work_mode_upper_soc_explicit"]
     assert work_mode_upper_soc(parsed) is None
 
@@ -68,6 +69,7 @@ async def test_reserve_change_preserves_fresh_mode_upper_soc(hass):
         1,
         {"reserve_soc": 30, "soc_l": 30, "soc_h": 95},
         request_method="station_action_83",
+        guard=ANY,
     )
     api.async_write_cutoff_settings.assert_not_awaited()
     await coordinator.async_shutdown()

@@ -17,6 +17,7 @@ from argon2.low_level import Type, hash_secret_raw
 
 from .battery_telemetry import parse_battery_temperatures
 from .device_settings import (
+    device_address,
     parse_cutoffs,
     parse_heating,
     parse_lighting,
@@ -60,7 +61,7 @@ from .const import (
     WORK_MODE_SETTINGS_ACTION,
 )
 from .protobuf import ProtobufDecodeError, latest_module_samples
-from .telemetry import number
+from .telemetry import has_live_measurements, number
 from .inverter import inverter_model, model_metadata_reason
 from .module_data import MAX_MODULE_BYTES, decode_module_snapshot
 from .micro_data import MICRO_QUOTAS, decode_micro_details
@@ -1156,14 +1157,20 @@ class HoymilesHomeClient:
                 if _attempt:
                     raise
                 continue
-            # The realtime server returns the live values inside the regular
-            # {status, data} envelope. The working Node-RED client unwraps that
-            # envelope in postUrl(), so accept both forms here for resilience.
-            if isinstance(payload, dict) and (
-                isinstance(payload.get("flow"), list)
-                or number(payload.get("con")) in (0, 1)
-            ):
-                if enduser:
+            connection = (
+                number(payload.get("con")) if isinstance(payload, dict) else None
+            )
+            legacy = (
+                not enduser
+                and isinstance(payload, dict)
+                and "con" not in payload
+                and isinstance(payload.get("flow"), list)
+            )
+            samples_missing = False
+            if isinstance(payload, dict) and (connection in (0, 1) or legacy):
+                power_key = "es" if classification in ES_CLASSIFICATIONS else "power"
+                power = payload.get(power_key)
+                if enduser and not (connection == 1 and power is None):
                     try:
                         payload = parse_enduser_live(
                             payload,
@@ -1175,33 +1182,43 @@ class HoymilesHomeClient:
                     except CloudDiagnosticError:
                         self._cloud_report("live_data", "invalid_live_data")
                         raise
-                if delay_hint_retried:
-                    CLOUD_LOGGER.debug(
-                        "Cloud live retry recovered: stage=live_data first_sample=delay_without_telemetry"
-                    )
-                # Reset request diagnostic deduplication after a valid response.
-                if (
-                    self._cloud_log_states.pop(("live_data", "invalid_live_data"), None)
-                    is not None
+                if connection == 0 or (
+                    has_live_measurements(payload)
+                    and not (enduser and power is None)
                 ):
-                    CLOUD_LOGGER.debug(
-                        "Cloud request recovered: stage=live_data previous_reason=invalid_live_data recovery_scope=%s",
-                        "later_refresh" if previous_invalid_refresh else "same_refresh",
-                    )
-                return payload
+                    if delay_hint_retried:
+                        CLOUD_LOGGER.debug(
+                            "Cloud live retry recovered: stage=live_data first_sample=delay_without_telemetry"
+                        )
+                    if (
+                        self._cloud_log_states.pop(
+                            ("live_data", "invalid_live_data"), None
+                        )
+                        is not None
+                    ):
+                        CLOUD_LOGGER.debug(
+                            "Cloud request recovered: stage=live_data previous_reason=invalid_live_data recovery_scope=%s",
+                            "later_refresh" if previous_invalid_refresh else "same_refresh",
+                        )
+                    return payload
+                samples_missing = connection == 1 and (
+                    power is None or isinstance(power, dict)
+                )
             has_delay_hint = (
                 isinstance(payload, dict)
                 and not any(key in payload for key in ("flow", "con", "power"))
                 and type(payload.get("dly")) is int
                 and 0 <= payload["dly"] <= 2**63 - 1
             )
-            # Preserve the complete URI retry before allowing independent setup.
-            # These successful Home replies are not usable telemetry and must
-            # never be returned as measured zero/offline data.
+            # Confirm data absence twice before allowing independently validated
+            # setup. The mobile Home protocol also uses empty and delay-only replies.
             if (
-                self.supports_home_features
-                and isinstance(payload, dict)
-                and (not payload or set(payload) == {"dly"} and has_delay_hint)
+                samples_missing
+                or (
+                    self.supports_home_features
+                    and isinstance(payload, dict)
+                    and (not payload or set(payload) == {"dly"} and has_delay_hint)
+                )
             ):
                 sampleless_replies += 1
             if _attempt == 0 and has_delay_hint:
@@ -1599,6 +1616,7 @@ class HoymilesHomeClient:
         mode_data: dict[str, Any],
         *,
         request_method: str | None,
+        guard=None,
     ) -> None:
         """Write a complete battery mode payload through the current app API."""
         await self.async_ensure_login()
@@ -1613,6 +1631,7 @@ class HoymilesHomeClient:
                     "action": WORK_MODE_SETTINGS_ACTION,
                     "data": {"sid": station_id, **command_data},
                 },
+                guard=guard,
             )
             job_id = self._unwrap(response)
             if (
@@ -1628,6 +1647,7 @@ class HoymilesHomeClient:
         response = await self._json(
             BATTERY_CONFIG_URL,
             {"sid": station_id, "mode": mode, "data": deepcopy(mode_data)},
+            guard=guard,
         )
         result = self._unwrap(response)
         if result is False:
@@ -1728,15 +1748,17 @@ class HoymilesHomeClient:
                 ) from None
         return parse_output_settings(result, phases)
 
-    async def async_write_output_power_settings(self, station_id, settings, value):
+    async def async_write_output_power_settings(
+        self, station_id, settings, value, *, guard=None
+    ):
         settings = validate_output_settings(settings)
         data = output_write_data(settings, value)
         await self._async_output_power_action(
-            station_id, settings["action"], data, write=True
+            station_id, settings["action"], data, write=True, guard=guard
         )
 
     async def _async_output_power_action(
-        self, station_id, action, data, *, write=False
+        self, station_id, action, data, *, write=False, guard=None
     ):
         if type(action) is not int or action not in (84, 1532):
             raise HoymilesConnectionError("Unsupported output power action")
@@ -1744,6 +1766,7 @@ class HoymilesHomeClient:
         response = await self._json(
             STATION_SETTING_WRITE_URL if write else STATION_SETTING_READ_URL,
             {"action": action, "data": {**data, "sid": station_id}},
+            guard=guard,
         )
         job_id = self._unwrap(response)
         if type(job_id) not in (str, int) or not str(job_id) or len(str(job_id)) > 256:
@@ -1769,15 +1792,18 @@ class HoymilesHomeClient:
                 ) from None
         return parse_cutoffs(result)
 
-    async def async_write_cutoff_settings(self, target, settings):
-        await self._async_cutoff_action(target, parse_cutoffs(settings), write=True)
+    async def async_write_cutoff_settings(self, target, settings, *, guard=None):
+        await self._async_cutoff_action(
+            target, parse_cutoffs(settings), write=True, guard=guard
+        )
 
-    async def _async_cutoff_action(self, target, data, *, write=False):
+    async def _async_cutoff_action(self, target, data, *, write=False, guard=None):
         addressing = self._light_target_payload(target, allow_empty_dtu=True)
         await self.async_ensure_login()
         response = await self._json(
             STATION_SETTING_WRITE_URL if write else STATION_SETTING_READ_URL,
             {"action": 1537, **addressing, "data": data},
+            guard=guard,
         )
         job_id = self._unwrap(response)
         if type(job_id) not in (str, int) or not str(job_id) or len(str(job_id)) > 256:
@@ -1791,7 +1817,7 @@ class HoymilesHomeClient:
             )
         return result.get("data")
 
-    async def _async_device_settings_action(self, payload, *, write=False):
+    async def _async_device_settings_action(self, payload, *, write=False, guard=None):
         """Use the manufacturer's device-settings transport, never a guessed station action."""
         if type(payload.get("action")) is not int or payload["action"] not in (
             1518,
@@ -1804,6 +1830,7 @@ class HoymilesHomeClient:
             await self._json(
                 f"{DATA_BASE_URL}/pvm-ctl/api/0/dev/setting/{endpoint}",
                 payload,
+                guard=guard,
             )
         )
         if type(result) not in (str, int) or not str(result) or len(str(result)) > 256:
@@ -1840,11 +1867,12 @@ class HoymilesHomeClient:
             )
         )
 
-    async def async_write_heating_settings(self, station_id, enabled):
+    async def async_write_heating_settings(self, station_id, enabled, *, guard=None):
         data = parse_heating({"enable": enabled})
         await self._async_device_settings_action(
             {"action": 1518, "data": {"sid": station_id, **data}},
             write=True,
+            guard=guard,
         )
 
     @staticmethod
@@ -1853,11 +1881,8 @@ class HoymilesHomeClient:
             not isinstance(target, dict)
             or set(target) != {"dev_sn", "dtu_sn"}
             or not all(
-                isinstance(value, str)
-                and (
-                    (allow_empty_dtu and key == "dtu_sn" and value == "")
-                    or re.fullmatch(r"[0-9A-Fa-f]{12,24}", value)
-                )
+                (allow_empty_dtu and key == "dtu_sn" and value == "")
+                or device_address(value)
                 for key, value in target.items()
             )
         ):
@@ -1886,7 +1911,9 @@ class HoymilesHomeClient:
         parse_lighting(data, addressing)
         return data
 
-    async def async_write_light_display_settings(self, station_id, target, settings):
+    async def async_write_light_display_settings(
+        self, station_id, target, settings, *, guard=None
+    ):
         addressing = self._light_target_payload(target)
         parse_lighting(settings, addressing)
         await self._async_device_settings_action(
@@ -1896,6 +1923,7 @@ class HoymilesHomeClient:
                 "data": {**deepcopy(settings), "sid": station_id},
             },
             write=True,
+            guard=guard,
         )
 
 

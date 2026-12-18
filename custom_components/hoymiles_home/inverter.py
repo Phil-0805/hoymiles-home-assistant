@@ -92,9 +92,11 @@ def inverter_ports(inverter: dict[str, Any]) -> range:
     return range(1, count + 1)
 
 
-def standalone_hms_target(tree: Any, enriched: Any = None) -> dict[str, Any] | None:
+def standalone_hms_target(
+    tree: Any, enriched: Any = None, *, station_id: int | None = None
+) -> dict[str, Any] | None:
     """Return a verified target; diagnostics use exactly the same assessment."""
-    return standalone_hms_assessment(tree, enriched)[0]
+    return standalone_hms_assessment(tree, enriched, station_id=station_id)[0]
 
 
 def pv_only_topology(tree: Any) -> bool:
@@ -136,7 +138,7 @@ def pv_only_topology(tree: Any) -> bool:
 
 
 def standalone_hms_assessment(
-    tree: Any, enriched: Any = None
+    tree: Any, enriched: Any = None, *, station_id: int | None = None
 ) -> tuple[dict | None, str]:
     """Recognize one explicit HMS with optional DTU/repeater nodes.
 
@@ -202,6 +204,12 @@ def standalone_hms_assessment(
         for node in nodes:
             if not isinstance(node, dict):
                 reason = "invalid_node"
+                return False
+            if station_id is not None and any(
+                key in node and (type(node[key]) is not int or node[key] != station_id)
+                for key in ("sid", "station_id")
+            ):
+                reason = "station_mismatch"
                 return False
             kind, identity = node.get("type"), node.get("id")
             if type(kind) is not int or kind not in (1, 2, 3):

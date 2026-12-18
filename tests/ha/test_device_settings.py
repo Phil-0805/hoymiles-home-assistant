@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -65,11 +65,11 @@ def test_heating_requires_explicit_integer_permission(value):
 
 
 def test_target_selection_never_guesses_among_controllers():
-    assert light_target(TREE) == TARGET
-    assert light_target([TREE, TREE]) == TARGET
-    assert light_target([*TREE, {"type": 12, "sn": "ABCDEF000003"}]) is None
-    assert light_target([{"type": 3, "sn": TARGET["dev_sn"]}]) is None
-    assert light_target([{"type": 12, "sn": "untrusted/address"}]) is None
+    assert light_target(TREE, 123) == TARGET
+    assert light_target([*TREE, *TREE], 123) is None
+    assert light_target([*TREE, {"type": 12, "sn": "ABCDEF000003"}], 123) is None
+    assert light_target([{"type": 3, "sn": TARGET["dev_sn"]}], 123) is None
+    assert light_target([{"type": 12, "sn": "untrusted/address"}], 123) is None
 
 
 @pytest.mark.parametrize(
@@ -123,7 +123,8 @@ async def test_light_write_preserves_fresh_app_settings_and_checks_complete_read
     api.async_light_display_settings.side_effect = [fresh, expected]
     await manager.async_set_lighting({"slb": 200})
     api.async_write_light_display_settings.assert_awaited_once_with(
-        123, TARGET, expected
+        123, TARGET, expected,
+        guard=ANY,
     )
     assert manager.lighting["values"]["sot"] == 900
 
@@ -170,7 +171,7 @@ async def test_heating_switch_is_permission_with_readback(controls):
     assert entity.is_on is False
     api.async_heating_settings.side_effect = [{"enable": 0}, {"enable": 1}]
     await entity.async_turn_on()
-    api.async_write_heating_settings.assert_awaited_once_with(123, 1)
+    api.async_write_heating_settings.assert_awaited_once_with(123, 1, guard=ANY)
     assert entity.is_on is True
     assert entity.extra_state_attributes is None
     api.async_heating_settings.side_effect = [{"enable": 1}, {"enable": 0}]
@@ -187,7 +188,8 @@ async def test_concurrent_changes_take_new_snapshots(controls):
         await asyncio.sleep(0)
         return deepcopy(state)
 
-    async def write(station, target, settings):
+    async def write(station, target, settings, *, guard):
+        guard()
         state.update(deepcopy(settings))
 
     api.async_light_display_settings.side_effect = read
@@ -373,7 +375,8 @@ async def test_color_only_keeps_fresh_brightness(controls):
     api.async_light_display_settings.side_effect = [fresh, expected]
     await manager.async_set_lighting({"r": 1, "g": 2, "b": 3}, turn_on=True)
     api.async_write_light_display_settings.assert_awaited_once_with(
-        123, TARGET, expected
+        123, TARGET, expected,
+        guard=ANY,
     )
 
 
@@ -384,7 +387,8 @@ async def test_turn_on_from_zero_uses_full_brightness_and_preserves_color(contro
     api.async_light_display_settings.side_effect = [fresh, expected]
     await manager.async_set_lighting({}, turn_on=True)
     api.async_write_light_display_settings.assert_awaited_once_with(
-        123, TARGET, expected
+        123, TARGET, expected,
+        guard=ANY,
     )
 
 

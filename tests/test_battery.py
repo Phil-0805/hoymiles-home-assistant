@@ -58,7 +58,7 @@ class TestBatterySettings(unittest.TestCase):
 
     def test_confirms_delayed_work_mode_write(self):
         settings = battery.parse_work_mode_settings(
-            {"code": 0, "data": {"mode": 2, "k_2": {"soc_l": 12}}}
+            {"code": 0, "data": {"mode": 2, "k_2": {"soc_l": 12, "soc_h": 100}}}
         )
         self.assertTrue(
             battery.battery_settings_confirmed(
@@ -72,6 +72,18 @@ class TestBatterySettings(unittest.TestCase):
                 settings,
                 1,
                 {"reserve_soc": 15, "soc_l": 15, "soc_h": 100},
+            )
+        )
+
+    def test_missing_upper_soc_cannot_confirm_delayed_work_mode_write(self):
+        settings = battery.parse_work_mode_settings(
+            {"code": 0, "data": {"mode": 2, "k_2": {"soc_l": 12}}}
+        )
+        self.assertFalse(
+            battery.battery_settings_confirmed(
+                settings,
+                1,
+                {"reserve_soc": 12, "soc_l": 12, "soc_h": 100},
             )
         )
 

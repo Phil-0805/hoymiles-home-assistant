@@ -76,40 +76,53 @@ def parse_cutoffs(data):
     return {"sl": lower, "sh": upper}
 
 
-def light_target(tree, *, mobile_addressing=False):
+def device_address(value):
+    """Validate a hexadecimal controller or DTU address."""
+    return (
+        isinstance(value, str)
+        and re.fullmatch(r"[0-9A-Fa-f]{12,24}", value) is not None
+        and value.lower().strip("0") != ""
+        and value.lower().strip("f") != ""
+    )
+
+
+def light_target(tree, station_id, *, mobile_addressing=False):
     """Select one explicit AC battery controller, never guess among devices."""
-    found = {}
-
-    def visit(value):
-        if isinstance(value, list):
-            for child in value:
-                visit(child)
-        elif isinstance(value, dict):
-            sn = value.get("sn")
-            # Android sends an empty DTU address when absent; the web lighting
-            # drawer instead falls back to the device serial. Keep them separate.
-            dtu = value.get("dtu_sn")
-            if mobile_addressing:
-                dtu = "" if dtu is None else dtu
-            else:
-                dtu = dtu or sn
+    if type(station_id) is not int or station_id <= 0:
+        return None
+    pending = list(tree) if isinstance(tree, list) else [tree]
+    target = None
+    visited = 0
+    while pending:
+        node = pending.pop()
+        visited += 1
+        if visited > 4096 or not isinstance(node, dict):
+            return None
+        if any(
+            key in node and (type(node[key]) is not int or node[key] != station_id)
+            for key in ("sid", "station_id")
+        ) or ("type" in node and type(node["type"]) is not int):
+            return None
+        if node.get("type") == 12:
+            sn, dtu = node.get("sn"), node.get("dtu_sn")
+            # The mobile app uses an empty DTU address, the web app uses the SN.
+            if dtu is None or dtu == "":
+                dtu = "" if mobile_addressing else sn
             if (
-                type(value.get("type")) is int
-                and value["type"] == 12
-                and isinstance(sn, str)
-                and re.fullmatch(r"[0-9A-Fa-f]{12,24}", sn)
-                and isinstance(dtu, str)
-                and (
-                    (mobile_addressing and dtu == "")
-                    or re.fullmatch(r"[0-9A-Fa-f]{12,24}", dtu)
-                )
+                target is not None
+                or not device_address(sn)
+                or not (mobile_addressing and dtu == "" or device_address(dtu))
             ):
-                found[(sn, dtu)] = {"dev_sn": sn, "dtu_sn": dtu}
-            for child in value.values():
-                visit(child)
-
-    visit(tree)
-    return next(iter(found.values())) if len(found) == 1 else None
+                return None
+            target = {"dev_sn": sn, "dtu_sn": dtu}
+        for key in ("children", "devices"):
+            children = node.get(key)
+            if children is None:
+                continue
+            if not isinstance(children, list):
+                return None
+            pending.extend(children)
+    return target
 
 
 def parse_heating(data):
@@ -239,9 +252,11 @@ class DeviceSettings:
         return (
             self.enabled
             and not self.stopped
+            and self.may_write()
             and self.status[feature] == "readable"
             and stamp is not None
             and timedelta(0) <= datetime.now(UTC) - stamp <= SETTINGS_INTERVAL * 2
+            and (feature == "heating" or self._target(feature) == self.target)
         )
 
     def _check_controls(self):
@@ -367,7 +382,16 @@ class DeviceSettings:
         )
 
     def _target(self, feature):
-        return light_target(self.get_tree(), mobile_addressing=feature == "cutoffs")
+        return light_target(
+            self.get_tree(), self.station_id, mobile_addressing=feature == "cutoffs"
+        )
+
+    def _check_write_context(self, feature, station_id, target):
+        self._check_controls()
+        if self.station_id != station_id or (
+            feature != "heating" and self._target(feature) != target
+        ):
+            raise HoymilesConnectionError("Device control target changed")
 
     def _defer_read(self, feature):
         """Optional read-only gate, checked again after acquiring the lock."""
@@ -381,6 +405,7 @@ class DeviceSettings:
             async with self.lock, asyncio.timeout(120):
                 if self.stopped or not self.enabled or not self.may_write():
                     return False
+                station_id = self.station_id
                 for feature in selected:
                     if self.stopped or not self.may_write():
                         return False
@@ -389,7 +414,8 @@ class DeviceSettings:
                         continue
                     target = self._target(feature) if feature != "heating" else None
                     if feature != "heating":
-                        self.target = target
+                        if self.target != target:
+                            self.target = None
                         if target is None:
                             self.status[feature] = "no_unique_target"
                             self.last_error[feature] = {"reason": "no_unique_target"}
@@ -397,7 +423,18 @@ class DeviceSettings:
                             pending.discard(feature)
                             continue
                     try:
-                        self._store(feature, await self._read(feature, target))
+                        value = await self._read(feature, target)
+                        if self.stopped or not self.may_write():
+                            return False
+                        if self.station_id != station_id or (
+                            feature != "heating" and self._target(feature) != target
+                        ):
+                            raise HoymilesConnectionError(
+                                "Device settings target changed"
+                            )
+                        if feature != "heating":
+                            self.target = target
+                        self._store(feature, value)
                         confirmed.add(feature)
                     except (
                         HoymilesAuthError,
@@ -455,6 +492,7 @@ class DeviceSettings:
         try:
             async with self.lock, asyncio.timeout(120):
                 self._check_controls()
+                station_id = self.station_id
                 target = None
                 if feature != "heating":
                     target = self._target(feature)
@@ -462,7 +500,11 @@ class DeviceSettings:
                         raise HoymilesConnectionError(
                             "Battery controller changed or is ambiguous"
                         )
+                def guard():
+                    self._check_write_context(feature, station_id, target)
+
                 fresh = await self._read(feature, target)
+                guard()
                 self._store(feature, fresh)
                 if turn_on and "slb" not in updates:
                     updates = {**updates, "slb": fresh["values"].get("slb") or 255}
@@ -482,25 +524,22 @@ class DeviceSettings:
                     fresh["snapshot"], expected
                 ):
                     return
-                self._check_controls()
-                if feature != "heating" and self._target(feature) != target:
-                    raise HoymilesConnectionError(
-                        "Battery controller changed during preflight"
-                    )
                 if feature == "heating":
                     await self.client.async_write_heating_settings(
-                        self.station_id, expected["enable"]
+                        station_id, expected["enable"], guard=guard
                     )
                 elif feature == "cutoffs":
-                    await self.client.async_write_cutoff_settings(target, expected)
+                    await self.client.async_write_cutoff_settings(
+                        target, expected, guard=guard
+                    )
                 else:
                     await self.client.async_write_light_display_settings(
-                        self.station_id, target, expected
+                        station_id, target, expected, guard=guard
                     )
                 for attempt in range(READBACK_ATTEMPTS):
-                    if self.stopped:
-                        raise HoymilesConnectionError("Device controls were unloaded")
+                    guard()
                     actual = await self._read(feature, target)
+                    guard()
                     self._store(feature, actual)
                     snapshot = actual["snapshot"] if feature == "lighting" else actual
                     if settings_equal(snapshot, expected):

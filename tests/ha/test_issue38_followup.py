@@ -6,7 +6,7 @@ import json
 import logging
 import struct
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -242,7 +242,7 @@ async def test_enriched_output_uses_fresh_limits_and_complete_readback_without_r
             else:
                 with pytest.raises(HoymilesConnectionError, match="did not confirm"):
                     await manager.async_set_power(700)
-        api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 700)
+        api.async_write_output_power_settings.assert_awaited_once_with(123, fresh, 700, guard=ANY)
     finally:
         await coordinator.async_shutdown()
 
