@@ -214,3 +214,16 @@ the reported battery magnitude as positive charging power. The same flow
 validation and reported-direction precedence apply. A synthetic regression
 sample using the portal values verifies that the daily charged counter
 increases. Confirmation on the reported station is pending.
+
+## Follow-up with both PV and grid at zero
+
+The [b16 follow-up in #79](https://github.com/Phil-0805/hoymiles-home-assistant/issues/79#issuecomment-7831578846)
+shows 579 W of battery discharge and 579 W of house load with PV and grid
+both at 0 W. The reporter still saw gaps in Home Assistant. The screenshot
+shows the app readings. The corresponding cloud flow list is unknown.
+
+The zero-PV fallback now accepts the same valid PV, house and grid edges
+as the PV fallback when the list has no battery edge. It still requires
+an exact match between the house load and reported battery magnitude. A
+synthetic sample combines the reported readings with previously observed
+grid edges and verifies −579 W and an increase in daily discharged energy.

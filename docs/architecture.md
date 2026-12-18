@@ -1,46 +1,182 @@
-# Developer overview
+# Hoymiles Home architecture
 
-## Responsibilities
+Baseline: `v0.6.2b16`. This page describes the implementation. Proposed
+changes and their review criteria live in the [decision records](architecture-decisions.md).
 
-- `api.py`: authentication and scoped requests. Writes are sent once; confirmation uses subsequent reads.
-- `cloud_runtime.py`: shared in-memory token, login lock, request pacing and Retry-After pauses for configured stations using identical credentials.
-- `coordinator.py`: live data, local daily energy, settings lifecycle and serialized control operations.
-- `entity.py` holds shared entity naming and station device information. Each config entry owns its coordinator through `runtime_data`. The shared account pool lives at integration level.
-- `module_polling.py` / `battery_telemetry.py`: independent cancellable background telemetry with freshness checks.
-- `protobuf.py` / `module_data.py`: bounded binary decoders. Keep identity checks and missing-value handling separate from presentation.
-- `battery.py` / `telemetry.py`: capability and numeric interpretation without inventing undocumented status meanings.
-- Entity platforms and `device_migration.py`: presentation and registry changes preserving existing identities, customization and history.
-- `diagnostics.py`: allowlisted values without raw cloud payloads or account/device identifiers.
+## 1. Introduction and goals
 
-## Requests and freshness
+The integration makes Hoymiles station telemetry available as Home Assistant
+entities. The Home profile can also expose controls for supported equipment
+when the operator enables them. Installer and Enduser provide monitoring.
 
-Live cadence follows the longer of three seconds or server `dly`. Module telemetry runs every five minutes; each enabled optional telemetry path adds one station read per cycle. Settings are read every thirty minutes, with a thirty-second manual refresh cooldown.
+| Stakeholder | What they need |
+| --- | --- |
+| Home Assistant users | Readable measurements, explicit availability and stable entity identities across updates |
+| Users of optional controls | A verified target, predictable writes and meaningful confirmation |
+| Maintainers and contributors | A clear place for profile-specific rules, observable failures and tests that reproduce behavior without hardware |
 
-Configured stations using identical credentials share at least one second between HTTP starts and at most two in-flight HTTP requests. Retry-After pauses the account; these client bounds are not a documented manufacturer quota. Setup flows and other applications use separate clients.
+The most important qualities are correctness of published values, bounded
+cloud traffic, compatibility with existing installs and readability of the
+paths from Home Assistant to the cloud.
 
-Battery writes require the explicit `battery_controls` option (default off, including upgrades). The coordinator checks this permission before cloud preflight and immediately before the write, so direct service calls and an unload during preflight cannot bypass it. Entity identities remain unchanged.
+## 2. Constraints
 
-Every control operation reads current settings before writing and verifies the target mode/configuration afterwards. The unofficial API cannot make concurrent app/HA edits atomic. Failed live refreshes break local energy integration anchors. Station totals expire by response age and station-local period boundaries.
+- Home Assistant loads the integration in its Core process. Setup, reauthentication,
+  entity registration, updates and unload follow the Home Assistant lifecycle.
+- The integration depends on an unofficial cloud protocol. Supported routes,
+  values and device identities require evidence for the specific profile or device.
+- Older entries may have no saved profile. They default to Home. Registry
+  migrations preserve supported entities and remove only the intended obsolete IDs.
+- The tested version matrix lives in the [CI workflow](../.github/workflows/tests.yml).
+  Local and CI tests use synthetic data. Hardware behavior needs device feedback.
 
-Ordinary PV-input charts and battery temperatures use cloud response age. Additional inverter metrics retain individual vendor sample times. Do not claim physical measurement freshness without a reliable source timestamp.
+## 3. Context and scope
 
-## Checks
+Users configure an account and station through Home Assistant and see readings,
+diagnostics and eligible controls there. The integration uses Hoymiles HTTPS
+authentication and telemetry APIs. It relies on the vendor cloud for the
+connection to the station. See the [C4 context and deployment boundaries](architecture-c4.md).
 
-Run unit tests with `python -m unittest discover -s tests -v` and HA tests with `python scripts/run_ha_tests.py` after installing `requirements-test.txt`. CI also validates HACS and Hassfest before publishing. Stable publication requires a private `RELEASE_READINESS_JSON` repository secret matching the version and exact commit. The gate rejects missing or stale approval; automated tests do not establish hardware compatibility. See [release maintenance](release-maintenance.md).
+| Account profile | Station monitoring | Device features |
+| --- | --- | --- |
+| Home | Mobile station routes, with a specific web fallback for missing Live URI | Device discovery, applicable background telemetry and opt-in controls subject to capability checks |
+| Installer | Web station routes and validated device tree | Read-only monitoring |
+| Enduser | Enduser station discovery and metadata, then web Live and totals normalized for its station classification | Station-only monitoring. Device tree is optional for setup |
 
-The optional `scripts/compare_nodered_reference.py` compares a synthetic fixture against a checksum-pinned public decoder. Use `--reference-file` for a fully offline check. No Hoymiles account access is needed.
+[Installer protocol](installer-app-protocol.md) · [Enduser protocol](enduser-app-protocol.md) · [Home login routing](login-routing-0.6.1.md)
 
-Protocol sources: [work modes](work-mode-83.md) and [battery temperatures](battery-temperature-api.md).
+## 4. Solution strategy
 
-HTTP JSON bodies and JSON embedded in command-status strings share the same size, depth and object-shape validation. Sensor attributes expose only known finite numeric settings, generated mode names and fixed status flags. Raw settings and TOU plans remain internal to the write/readback path.
+- Select station routes and the User-Agent when constructing the client.
+  Keep profile-specific request and response rules close to the relevant
+  API operation or parser.
+- Share HTTP transport, request pacing and error handling across profiles.
+  Keep their authentication sessions distinct within a shared account runtime.
+- Treat the coordinator as the station's lifecycle and scheduling owner.
+  Keep protocol parsing, energy calculation and entity presentation in modules
+  that can be read and tested independently.
+- Keep a feature's preflight, write and verification together when extracting
+  code. A reader should be able to follow a normal operation from the HA entry
+  point without tracing several forwarding layers.
 
-GitHub Actions are pinned to commit SHAs and updated through Dependabot. Checkout does not persist credentials; only the release job receives repository write permission. Historical tags remain unchanged.
+See [ADR-001](architecture-decisions.md#adr-001--select-the-station-protocol-at-client-creation)
+for the current design and [ADR-004](architecture-decisions.md#adr-004--extract-the-home-command-protocol)
+for the proposed next extraction.
 
-Resolve station timezone names in `async_setup_entry` with HA's async timezone helper and pass the resulting `tzinfo` to the coordinator. Its default uses HA's cached timezone object. The options flow enumerates the timezone database in the executor and caches the sorted selector list.
+## 5. Building block view
 
-CI tests Core 2026.10.4 and 2026.11.0. The current fixture package 0.13.375
-pins 2026.10.4; CI installs the target Core afterwards. The test runner imports
-Core before pytest to establish the 2026.11 HTTP aliases and supplies an import
-adapter for an unused, removed logger fixture function. That fixture raises if
-called. No integration or Core behavior is replaced. Remove this narrowly scoped
-adapter when the fixture package supports 2026.11.
+The [C4 container and component diagrams](architecture-c4.md) show how these
+areas fit into Home Assistant Core.
+
+| Area | Source | Responsibility |
+| --- | --- | --- |
+| Setup and lifecycle | [`config_flow.py`](../custom_components/hoymiles_home/config_flow.py), [`__init__.py`](../custom_components/hoymiles_home/__init__.py) | Select and verify account and station, construct the coordinator, register platforms and release resources on unload |
+| Station orchestration | [`coordinator.py`](../custom_components/hoymiles_home/coordinator.py) | Poll Live and station totals, schedule slower reads, calculate daily totals with `energy.py` and own the operating-mode/reserve workflow |
+| Cloud and profile protocols | [`api.py`](../custom_components/hoymiles_home/api.py), [`cloud_runtime.py`](../custom_components/hoymiles_home/cloud_runtime.py), [`enduser.py`](../custom_components/hoymiles_home/enduser.py) | Select routes, keep auth sessions and pace cloud requests. `enduser.py` normalizes Enduser payloads |
+| Background telemetry | [`module_polling.py`](../custom_components/hoymiles_home/module_polling.py), [`battery_telemetry.py`](../custom_components/hoymiles_home/battery_telemetry.py), [`inverter.py`](../custom_components/hoymiles_home/inverter.py) | Poll charts and temperatures where applicable, track freshness and identify device topology |
+| Settings and commands | [`device_settings.py`](../custom_components/hoymiles_home/device_settings.py), [`output_power.py`](../custom_components/hoymiles_home/output_power.py), [`sleep_controls.py`](../custom_components/hoymiles_home/sleep_controls.py), [`battery.py`](../custom_components/hoymiles_home/battery.py) | Manage heating, light/display, cutoffs, output and sleep/wake. `battery.py` supplies mode and reserve parsing and validation |
+| HA entities and diagnostics | [`sensor.py`](../custom_components/hoymiles_home/sensor.py), [`entity.py`](../custom_components/hoymiles_home/entity.py), [`diagnostics.py`](../custom_components/hoymiles_home/diagnostics.py), [`device_migration.py`](../custom_components/hoymiles_home/device_migration.py) and the other entity platforms | Map data and controls to HA entities, preserve registry identities and export allowlisted diagnostics |
+
+## 6. Runtime view
+
+**Setup and partial startup.** The config flow authenticates and validates the
+selection. On entry setup the integration obtains a shared account runtime,
+resolves the station timezone, restores daily energy and refreshes the coordinator.
+If Live has no usable address or measurements, the coordinator validates station
+access independently before allowing partial setup. Enduser validates station
+metadata, whereas Home and Installer check station-list membership in this
+recovery path. [Partial startup](setup-without-live-uri.md)
+
+**Live telemetry.** The coordinator requests Live data, the API resolves and
+caches the Live URI with bounded recovery, and Enduser data is normalized before
+it reaches the coordinator. HA entities read the resulting data. Station totals,
+charts, temperatures and settings have their own schedule and freshness rules.
+[Live refresh sequence](architecture-c4.md#runtime-live-refresh)
+
+**Home control.** The feature owner checks permissions and the target before
+sending a change. Ordinary settings use a fresh read under the relevant lock
+to preserve companion fields, one write when a change is needed, and bounded
+readback. Sleep/wake verifies the controller through a fresh tree and checks
+command status. [Settings sequence](architecture-c4.md#runtime-settings-change) ·
+[Sleep/wake](battery-sleep-wake.md)
+
+## 7. Deployment view
+
+HACS or a manual ZIP installs the Python integration into
+`custom_components/hoymiles_home` on the Home Assistant host. The integration
+runs inside Core alongside its HA config entries, registries and local storage.
+The browser uses the HA frontend. The integration makes outbound HTTPS requests
+to Hoymiles. The Home Assistant host keeps the local energy counters and, when
+enabled, the Recorder history.
+
+GitHub Actions runs tests, HACS and Hassfest validation, then builds and uploads
+the release ZIP. Stable publication also requires the private readiness record
+for the exact version and commit. [Packaging](release-packaging.md) ·
+[Release maintenance](release-maintenance.md)
+
+## 8. Crosscutting concepts
+
+- **Request limits.** Configured entries with identical credentials share at
+  least one second between HTTP starts, at most two in-flight requests and
+  server-directed pauses. These are client limits. Live follows the slower of
+  three seconds and the server hint. Totals and background features retain
+  their own cadence, cooldowns and bounded retries. [Request timing](api-request-timing.md)
+- **Transport and diagnostics.** Cloud URL validation, narrow auth redirects,
+  bounded JSON/binary parsing and profile-specific monitoring permissions apply
+  at the transport boundary. Exported diagnostics use allowed fields and fixed
+  classifications. Raw cloud payloads, settings and identifiers remain internal.
+  [URL validation](../custom_components/hoymiles_home/security.py) ·
+  [Cloud logging](../custom_components/hoymiles_home/cloud_logging.py)
+- **Freshness and periods.** The coordinator distinguishes cloud fetch time and
+  source sample time where available. Unavailable samples break local battery
+  energy integration. Daily totals use the station timezone. History sampling
+  publishes optional copies of available data without changing cloud polling.
+  [Chart freshness](chart-progress-freshness.md) · [History sampling](history-sampling-usage.md)
+- **Compatibility.** Keep capability checks and availability at the feature
+  boundary. Preserve entity identities, saved options and storage format during
+  refactors unless a documented migration is required.
+- **Tests.** Use `python -m unittest discover -s tests -v` and
+  `python scripts/run_ha_tests.py` after installing the test requirements and
+  target Core. The runner contains a narrow fixture import adapter for Core
+  2026.11. The optional [Node-RED comparison](../scripts/compare_nodered_reference.py)
+  can use a checksum-pinned local reference via `--reference-file`.
+
+## 9. Architecture decisions
+
+The [ADR log](architecture-decisions.md) records context, options and consequences
+for the profile boundary, account runtime and write lifecycle. It also contains
+the proposal to extract Home command transport. When a change alters a boundary
+or invariant, update the affected diagram and record the rationale in the same PR.
+
+## 10. Quality scenarios
+
+| Scenario | Expected behavior | Where to verify |
+| --- | --- | --- |
+| Maintainer adds an Enduser response field | Profile-specific parsing stays traceable from the API method and the common transport remains reusable | [Enduser parser](../custom_components/hoymiles_home/enduser.py) and [profile tests](../tests/ha/test_enduser_profile.py) |
+| Account is paused while multiple stations are polling | Shared requests respect the account pause and pacing | [Request budget tests](../tests/ha/test_request_budget.py) |
+| Cloud omits Enduser battery direction with solar surplus | Publish charging only when the supported zero-grid balance checks pass. An unavailable sample breaks accumulation | [Enduser tests](../tests/ha/test_enduser_profile.py) |
+| A setting changes during preflight, or confirmation times out | Reject an invalid target or mismatched readback. A retry of the confirmation must not resend a setting | [Device settings tests](../tests/ha/test_device_settings.py) · [Output settings tests](../tests/ha/test_output_power.py) |
+
+## 11. Risks and technical debt
+
+- Vendor firmware and API responses vary. Cloud confirmation cannot establish
+  physical effect, and a checked model or account does not prove wider support.
+- Locks serialize related HA work. A simultaneous change in the vendor app can
+  still race a read and write because the cloud offers no atomic update here.
+- `api.py` still combines shared transport with Home command protocols, and the
+  coordinator still owns some operating-mode and energy state. Start with one
+  coherent boundary and check the existing call sequence before expanding the
+  refactor. [ADR-004](architecture-decisions.md#adr-004--extract-the-home-command-protocol)
+
+## 12. Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Account profile | Home, Installer or Enduser protocol selected during account setup |
+| Station / SID | Hoymiles plant and its station identifier |
+| Live URI / `dly` | Cloud address for live telemetry and the response's suggested polling delay |
+| DC | Server-selected authentication data center code |
+| Cutoffs / reserve SOC | Separate charge and discharge cutoff percentages / operating-mode reserve setting |
+| Readback | A fresh read used to confirm settings after a write |
+
+[arc42 template overview](https://arc42.org/overview/) · [C4 model](https://c4model.com/diagrams)

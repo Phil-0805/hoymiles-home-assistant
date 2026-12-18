@@ -479,7 +479,11 @@ def test_enduser_battery_direction_diagnostics_preserve_power_behavior(
         ({"sp": 1}, [], None),
         ({"sp": "invalid"}, [], None),
         ({}, None, None),
-        ({}, [{"o": 4, "i": 10}], None),
+        ({}, [{"o": 4, "i": 10}], -735),
+        ({"lp": 734}, [{"o": 10, "i": 1}], None),
+        ({}, [{"o": 10, "i": 50}], None),
+        ({}, [{"o": 10, "i": 999}], None),
+        ({}, [{"o": 10, "i": "1"}], None),
         ({}, [{"o": 4, "i": 2}, {"o": 2, "i": 10}], None),
         ({}, [{"o": 1, "i": 2}], -735),
     ],
@@ -490,10 +494,9 @@ def test_enduser_house_load_direction_requires_matching_measurements(
     power = {"pp": "0", "gp": "0", "lp": "735", "bp": "735", **power_changes}
     live = parse_live(es(es=power, flow=flow), 5, reverse_battery_flow=True)
     assert live["power"].get("bat") == expected
-    assert live["_enduser_battery_direction"]["inferred_from_house_load"] is (
-        expected is not None and flow == []
-    )
-    if expected is not None and flow == []:
+    inferred = expected is not None and all(2 not in edge.values() for edge in flow)
+    assert live["_enduser_battery_direction"]["inferred_from_house_load"] is inferred
+    if inferred:
         assert parse_live(es(es=power, flow=flow), 5)["power"]["bat"] == expected
 
 
@@ -529,7 +532,7 @@ def test_enduser_house_load_direction_requires_matching_measurements(
         ({}, [{"o": 4, "i": 50}], None, False),
         ({}, [{"o": 4, "i": 1}], -2005, True),
         ({"gp": 1}, [{"o": 4, "i": 1}, {"o": 10, "i": 1}], None, False),
-        ({"pp": 0, "bp": 2075}, [{"o": 10, "i": 1}], None, False),
+        ({"pp": 0, "bp": 2075}, [{"o": 10, "i": 1}], -2075, False),
         ({}, [{"o": 4, "i": 1}, {"o": 10, "i": 1}, {"o": 1, "i": 50}], None, False),
         ({}, [{"o": 4, "i": 1}, {"o": 10, "i": 1}, {"o": 4}], None, False),
         ({}, [{"o": 4, "i": 999}], None, False),
@@ -954,18 +957,27 @@ async def test_issue_76_grid_charge_reaches_grid_and_daily_charge_sensors(
     assert entities["battery_discharge_energy_today"].native_value == 0
 
 
+@pytest.mark.parametrize(
+    "flow,magnitude,reverse_battery_flow,energy",
+    [
+        ([], 735, True, 6.125),
+        ([{"o": 4, "i": 1}, {"o": 10, "i": 1}], 579, False, 4.825),
+    ],
+)
 async def test_house_load_discharge_counts_towards_daily_energy(
-    enduser_energy_station, freezer, hass
+    enduser_energy_station, freezer, hass, flow, magnitude, reverse_battery_flow, energy
 ):
     coordinator, publish, entities = enduser_energy_station
-    payload = es(es={"pp": 0, "gp": 0, "lp": 735, "bp": 735, "sp": 0}, flow=[])
-    await publish(payload, reverse_battery_flow=True)
+    payload = es(
+        es={"pp": 0, "gp": 0, "lp": magnitude, "bp": magnitude, "sp": 0}, flow=flow
+    )
+    await publish(payload, reverse_battery_flow=reverse_battery_flow)
     freezer.tick(30)
-    await publish(payload, reverse_battery_flow=True)
-    assert entities["battery_power"].native_value == -735
+    await publish(payload, reverse_battery_flow=reverse_battery_flow)
+    assert entities["battery_power"].native_value == -magnitude
     assert entities["battery_charge_energy_today"].native_value == 0
     assert entities["battery_discharge_energy_today"].native_value == pytest.approx(
-        6.125
+        energy
     )
     diagnostic = await async_get_config_entry_diagnostics(
         hass, SimpleNamespace(runtime_data=coordinator)
