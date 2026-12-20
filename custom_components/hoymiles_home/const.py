@@ -44,6 +44,9 @@ STATION_SETTING_WRITE_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/write_c"
 STATION_COMMAND_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/put_c"
 STATION_COMMAND_STATUS_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/put_status_c"
 STATION_SETTING_STATUS_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/setting_status_c"
+STATION_FEATURES_URL = f"{DATA_BASE_URL}/pvmc/api/0/station/sfl_g_c"
+STATION_FIND_URL = f"{DATA_BASE_URL}/pvmc/api/0/station/find_c"
+HIFLOW_OUTPUT_POWER_ACTION = 8
 
 LIVE_MIN_INTERVAL = timedelta(seconds=3)
 MODULE_INTERVAL = timedelta(minutes=5)

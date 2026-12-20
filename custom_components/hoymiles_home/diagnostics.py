@@ -2,6 +2,7 @@
 
 from homeassistant.core import HomeAssistant
 
+from .const import HIFLOW_OUTPUT_POWER_ACTION
 from .coordinator import HoymilesConfigEntry
 from .inverter import (
     MODEL_DISCOVERY_REASONS,
@@ -96,20 +97,24 @@ def _output_power_diagnostics(manager):
     status = getattr(manager, "status", {}).get("output_power", "disabled")
     data = getattr(manager, "output", None) or {}
     phases = data.get("phases", [])
+    action = data.get("action")
+    percentage = action == HIFLOW_OUTPUT_POWER_ACTION
+    power = number(data.get("values", {}).get("total"))
     return {
         "enabled": getattr(manager, "enabled", False) is True,
         "status": status if status in statuses else "unavailable",
         "last_error": _settings_error_diagnostics(manager, "output_power"),
         "action": (
-            data.get("action")
-            if type(data.get("action")) is int and data["action"] in {84, 1532}
+            action
+            if type(action) is int and action in {HIFLOW_OUTPUT_POWER_ACTION, 84, 1532}
             else None
         ),
         "phases": [
             phase for phase in phases if type(phase) is str and phase in {"A", "B", "C"}
         ],
-        "power_w": number(data.get("values", {}).get("total")),
-        "maximum_w": number(data.get("limits", {}).get("total")),
+        "power_w": None if percentage else power,
+        "maximum_w": None if percentage else number(data.get("limits", {}).get("total")),
+        "power_percent": power if percentage else None,
         "value_status": (
             manager.display_status() if manager is not None else "unavailable"
         ),
@@ -281,6 +286,7 @@ async def async_get_config_entry_diagnostics(
                 2, max(0, getattr(coordinator, "_model_retry_count", 0) - 2)
             ),
             "live_available": data.get("live_available", bool(live)) is True,
+            "live_showing_last_confirmed": data.get("live_last_confirmed_at") is not None,
             "live_unavailable_reason": (
                 getattr(coordinator, "_live_unavailable_reason", None)
                 if getattr(coordinator, "_live_unavailable_reason", None)

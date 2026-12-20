@@ -496,6 +496,7 @@ class HoymilesStationSensor(HoymilesEntity, SensorEntity):
         if (
             key in LIVE_SENSOR_KEYS | HISTORY_ENERGY_KEYS
             and data.get("live_available", True) is not True
+            and data.get("live_last_confirmed_at") is None
         ):
             return False
         if (
@@ -540,9 +541,16 @@ class HoymilesStationSensor(HoymilesEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        if self.entity_description.attributes_fn is None:
-            return None
-        return self.entity_description.attributes_fn(self.coordinator.data or {})
+        data = self.coordinator.data or {}
+        attributes_fn = self.entity_description.attributes_fn
+        attributes = attributes_fn(data) if attributes_fn is not None else None
+        stamp = data.get("live_last_confirmed_at")
+        if (
+            stamp is not None
+            and self.entity_description.key in LIVE_SENSOR_KEYS | HISTORY_ENERGY_KEYS
+        ):
+            return {**(attributes or {}), "last_confirmed_at": stamp.isoformat()}
+        return attributes
 
 
 class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
@@ -692,6 +700,9 @@ class HoymilesHistorySensor(HoymilesEntity, RestoreEntity, SensorEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
+        data = self.coordinator.data or {}
+        if not self._energy and data.get("live_last_confirmed_at") is not None:
+            return
         value = _number(self._source.native_value)
         available = self._source.available and value is not None
         cycle = None

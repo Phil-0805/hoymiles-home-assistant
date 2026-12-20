@@ -8,9 +8,11 @@ from unittest.mock import ANY, AsyncMock, Mock, call, patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.const import (
+    DOMAIN,
     STATION_SETTING_READ_URL,
     STATION_SETTING_STATUS_URL,
     STATION_SETTING_WRITE_URL,
@@ -194,7 +196,8 @@ async def test_entities_have_separate_ids_limits_permission_and_safe_diagnostics
     cutoffs, hass
 ):
     coordinator, _, manager = cutoffs
-    entry = SimpleNamespace(**vars(ENTRY), runtime_data=coordinator)
+    entry = MockConfigEntry(domain=DOMAIN, entry_id=ENTRY.entry_id, data=ENTRY.data)
+    entry.runtime_data = coordinator
     entities = []
     await async_setup_entry(hass, entry, entities.extend)
     lower, upper = [e for e in entities if isinstance(e, HoymilesBatteryCutoffNumber)]

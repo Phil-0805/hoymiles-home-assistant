@@ -436,7 +436,7 @@ def test_fixed_command_stages_do_not_include_addresses():
     )
     assert (
         api._cloud_stage(STATION_COMMAND_STATUS_URL, {"id": SERIAL})
-        == "battery_sleep_status"
+        == "station_command_status"
     )
 
 

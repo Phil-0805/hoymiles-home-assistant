@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity
 from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfPower, UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import HoymilesEntity, station_device_info
-from .const import CONF_STATION_ID, DOMAIN
+from .const import CONF_STATION_ID, DOMAIN, HIFLOW_OUTPUT_POWER_ACTION
 from .coordinator import HoymilesConfigEntry
 from .device_settings import OFF_DELAY_FIELDS, OFF_DELAY_NEVER
 from .device_settings_entity import DeviceSettingsEntity
@@ -39,6 +39,18 @@ async def async_setup_entry(
                 HoymilesOutputPowerNumber(coordinator, entry),
             ]
         )
+        hiflow_added = False
+
+        @callback
+        def add_hiflow_output() -> None:
+            nonlocal hiflow_added
+            if not hiflow_added and coordinator.output_settings.uses_percentage is True:
+                hiflow_added = True
+                async_add_entities([HoymilesHiFlowOutputPowerNumber(coordinator, entry)])
+
+        add_hiflow_output()
+        if not hiflow_added:
+            entry.async_on_unload(coordinator.async_add_listener(add_hiflow_output))
     if coordinator.device_controls:
         async_add_entities(
             [
@@ -219,9 +231,16 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
     _attr_native_step = 1
     _attr_native_min_value = 100
     _attr_icon = "mdi:lightning-bolt"
+    _percentage = False
 
-    def __init__(self, coordinator, entry):
-        super().__init__(coordinator, entry, "output_power_limit", "output_power")
+    def __init__(self, coordinator, entry, key="output_power_limit"):
+        super().__init__(coordinator, entry, key, "output_power")
+
+    def _output_for_unit(self):
+        output = self.manager.output or {}
+        if (output.get("action") == HIFLOW_OUTPUT_POWER_ACTION) == self._percentage:
+            return output
+        return {}
 
     @property
     def manager(self):
@@ -233,6 +252,7 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
             self.coordinator.last_update_success
             and self.controls_enabled
             and self.manager.display_status() != "unavailable"
+            and bool(self._output_for_unit())
         )
 
     @property
@@ -245,21 +265,38 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
 
     @property
     def native_value(self):
-        return (self.manager.output or {}).get("values", {}).get("total")
+        return self._output_for_unit().get("values", {}).get("total")
 
     @property
     def native_max_value(self):
         # HA requires a numeric bound even before the initial read. This
         # placeholder never enables a control or supplies a cloud capability.
-        return (self.manager.output or {}).get("limits", {}).get("total", 100)
+        return self._output_for_unit().get("limits", {}).get("total", 100)
 
     async def async_set_native_value(self, value):
+        minimum = self._attr_native_min_value
+        maximum = 100 if self._percentage else 2**31 - 1
         if (
             type(value) not in (int, float)
-            or not 100 <= value <= 2**31 - 1
+            or not minimum <= value <= maximum
             or int(value) != value
         ):
             raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="invalid_output_power"
+                translation_domain=DOMAIN,
+                translation_key=(
+                    "invalid_output_percentage" if self._percentage else "invalid_output_power"
+                ),
             )
-        await self._async_change(self.manager.async_set_power(int(value)))
+        if self._percentage:
+            await self._async_change(self.manager.async_set_power(int(value), percentage=True))
+        else:
+            await self._async_change(self.manager.async_set_power(int(value)))
+
+
+class HoymilesHiFlowOutputPowerNumber(HoymilesOutputPowerNumber):
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_native_min_value = 2
+    _percentage = True
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry, "output_power_limit_percent")

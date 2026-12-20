@@ -7,6 +7,11 @@ from .const import (
     BATTERY_SETTINGS_MAX_POLLS,
     BATTERY_SETTINGS_POLL_INTERVAL,
     DATA_BASE_URL,
+    HIFLOW_OUTPUT_POWER_ACTION,
+    STATION_COMMAND_STATUS_URL,
+    STATION_COMMAND_URL,
+    STATION_FEATURES_URL,
+    STATION_FIND_URL,
     STATION_SETTING_READ_URL,
     STATION_SETTING_STATUS_URL,
     STATION_SETTING_WRITE_URL,
@@ -36,11 +41,13 @@ def device_setting_address(target, *, allow_empty_dtu=False):
     return dict(target)
 
 
-async def async_poll_station_setting_job(request, unwrap, job_id):
+async def async_poll_station_setting_job(
+    request, unwrap, job_id, *, status_url=STATION_SETTING_STATUS_URL
+):
     """Poll the existing job within the mobile station status budget."""
     for _attempt in range(BATTERY_SETTINGS_MAX_POLLS):
         await asyncio.sleep(BATTERY_SETTINGS_POLL_INTERVAL)
-        status = unwrap(await request(STATION_SETTING_STATUS_URL, {"id": job_id}))
+        status = unwrap(await request(status_url, {"id": job_id}))
         if isinstance(status, str):
             status = decode_json(status)
         if not isinstance(status, dict):
@@ -53,6 +60,78 @@ async def async_poll_station_setting_job(request, unwrap, job_id):
         if code != 2:
             return {**status, "code": code}
     raise HoymilesConnectionError("Work mode request timed out")
+
+
+def _station_settings_object(data, station_id):
+    if isinstance(data, str):
+        data = decode_json(data)
+    if not isinstance(data, dict) or any(
+        key in data and setting_integer(data[key], 2**31 - 1) != station_id
+        for key in ("sid", "station_id", "id")
+    ):
+        raise HoymilesSettingsError("invalid_output_settings", "Invalid station settings")
+    return data
+
+
+async def async_read_hiflow_output(submit, station_id):
+    capabilities = _station_settings_object(
+        await submit(STATION_FEATURES_URL, {"sid": station_id, "ver": 1}),
+        station_id,
+    ).get("fm")
+    if (
+        not isinstance(capabilities, dict)
+        or setting_integer(capabilities.get("pcl"), 2) != 1
+    ):
+        raise HoymilesSettingsError(
+            "invalid_output_settings", "Percentage power control is unavailable"
+        )
+    config = _station_settings_object(
+        await submit(STATION_FIND_URL, {"sid": station_id}), station_id
+    ).get("config")
+    if isinstance(config, str):
+        config = decode_json(config)
+    limit = (
+        setting_integer(config.get("power_limit"), 100)
+        if isinstance(config, dict)
+        else None
+    )
+    if limit is None:
+        raise HoymilesSettingsError(
+            "invalid_output_settings", "Invalid percentage output limit", config
+        )
+    return {
+        "action": HIFLOW_OUTPUT_POWER_ACTION,
+        "phases": [],
+        "values": {"total": limit},
+        "limits": {"total": 100},
+    }
+
+
+async def async_write_hiflow_output(submit, request, unwrap, station_id, value, guard):
+    if type(value) is not int or not 2 <= value <= 100:
+        raise HoymilesConnectionError("Percentage output power must be within 2–100%")
+    job = await submit(
+        STATION_COMMAND_URL,
+        {
+            "action": HIFLOW_OUTPUT_POWER_ACTION,
+            "data": {"sid": station_id, "power_limit": str(value), "enable": 1},
+        },
+        guard=guard,
+    )
+    if (
+        type(job) not in (str, int)
+        or type(job) is int and job <= 0
+        or not str(job).strip()
+        or str(job) != str(job).strip()
+        or len(str(job)) > 256
+        or any(ord(char) < 32 or ord(char) == 127 for char in str(job))
+    ):
+        raise HoymilesSettingsError("invalid_command_id", "Output power command returned no id")
+    result = await async_poll_station_setting_job(
+        request, unwrap, str(job), status_url=STATION_COMMAND_STATUS_URL
+    )
+    if result["code"] != 0:
+        raise HoymilesSettingsError("command_failed", "Output power command failed")
 
 
 async def async_cutoff_command(
