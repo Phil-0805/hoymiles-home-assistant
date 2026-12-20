@@ -239,17 +239,27 @@ verified locally. Publisher authenticity has not been independently confirmed.
 | Base APK | `6c619a838f822f49b0481d0c1452a72b529b73affe54d03d98d03a5478f9c3ed` |
 
 The ES Live callback reads `dly` even when `flow` is absent and schedules its
-next request on the same URI. HA keeps its three-second minimum and schedules
+next request on the same URI. It leaves the displayed measurements in place
+when `flow` is absent. HA keeps its three-second minimum and schedules
 these sampleless replies without an immediate URI lookup, while station totals
 continue independently. A later Live response can restore the measurements.
 
 The b19 export in [issue #67](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7868094854)
 shows `live_poll_delayed` with no live battery or SOC values. It cannot
 distinguish a sampleless reply from a longer scheduled wait after a valid reply.
+The [b20 follow-up](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7893137435)
+shows recurring gaps of about 25 seconds. Synthetic tests reproduce the gap
+from both response shapes when the next Live request is due 87 seconds after
+the last measurement but b20 expires that measurement at 60 seconds. The
+screenshots do not establish which response shape the station received.
+
 During either Enduser wait, HA can show the same station's last connected sample
-for up to one minute from its original timestamp. Entities mark retained values
-with `last_confirmed_at`. Energy integration and power-history sampling skip
-retained samples. Explicit offline data and errors clear the retained sample.
+until the next scheduled Live request, up to five minutes from its original
+timestamp. If the next reply also calls for a wait, the original timestamp and
+expiry still apply. Entities mark retained values with `last_confirmed_at`.
+Energy integration and power-history sampling skip retained samples. Explicit
+offline data and errors clear the retained sample. The server's polling
+deadline and independent station totals schedule are unaffected.
 
 The first sampleless reply keeps its Live URI. If sampleless replies persist
 for at least one minute, the integration resolves the URI once at the next

@@ -48,6 +48,7 @@ _LOGGER = logging.getLogger(__name__)
 
 BATTERY_WRITE_CONFIRM_ATTEMPTS = 8
 BATTERY_WRITE_CONFIRM_INTERVAL = 3
+ENDUSER_LIVE_RETENTION_LIMIT = timedelta(minutes=5)
 
 type HoymilesConfigEntry = ConfigEntry[HoymilesHomeCoordinator]
 
@@ -966,10 +967,12 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
                 if self._enduser_last_live is not None:
                     sample_station, sample_at, sample = self._enduser_last_live
-                    remaining = sample_at + STATION_INTERVAL - now
+                    # Long server waits and repeated wait-only replies cannot
+                    # keep an old measurement visible indefinitely.
+                    remaining = ENDUSER_LIVE_RETENTION_LIMIT - (now - sample_at)
                     if (
                         sample_station == self.station_id
-                        and timedelta(0) < remaining <= STATION_INTERVAL
+                        and timedelta(0) < remaining <= ENDUSER_LIVE_RETENTION_LIMIT
                     ):
                         live, retained_at = sample, sample_at
                         self.update_interval = min(self.update_interval, remaining)
