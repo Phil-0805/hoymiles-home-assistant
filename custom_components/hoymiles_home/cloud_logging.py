@@ -5,6 +5,9 @@ import logging
 from .const import (
     AUTH_BASE_URLS,
     DATA_BASE_URL,
+    HIFLOW_OUTPUT_POWER_ACTION,
+    STATION_FEATURES_URL,
+    STATION_FIND_URL,
     STATION_SETTING_READ_URL,
     STATION_SETTING_STATUS_URL,
     STATION_SETTING_WRITE_URL,
@@ -52,8 +55,10 @@ _KNOWN_STAGES.update(
         f"{DATA_BASE_URL}/pvm-ctl/api/0/dev/setting/status": "device_settings_status",
         STATION_SETTING_STATUS_URL: "station_settings_status",
         STATION_COMMAND_URL: "battery_sleep_command",
-        STATION_COMMAND_STATUS_URL: "battery_sleep_status",
+        STATION_COMMAND_STATUS_URL: "station_command_status",
         f"{DATA_BASE_URL}/pvmc/api/0/station/phase/type_s_c": "output_phase_lookup",
+        STATION_FEATURES_URL: "output_power_read",
+        STATION_FIND_URL: "output_power_read",
     }
 )
 _SETTING_STAGES = {
@@ -131,6 +136,13 @@ def cloud_failure_reason(response):
 
 def request_stage(url, payload=None, live_uri=None):
     """Match exact known routes/actions; never turn private input into labels."""
+    if (
+        url == STATION_COMMAND_URL
+        and isinstance(payload, dict)
+        and type(payload.get("action")) is int
+        and payload["action"] == HIFLOW_OUTPUT_POWER_ACTION
+    ):
+        return "output_power_write"
     if url in _SETTING_ROUTES:
         family, operation = _SETTING_ROUTES[url]
         action = payload.get("action") if isinstance(payload, dict) else None

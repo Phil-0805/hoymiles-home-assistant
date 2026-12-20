@@ -54,16 +54,22 @@ class HoymilesConnectedSensor(HoymilesEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        return (
-            super().available
-            and (self.coordinator.data or {}).get("live_available", True) is True
+        data = self.coordinator.data or {}
+        return super().available and (
+            data.get("live_available", True) is True
+            or data.get("live_last_confirmed_at") is not None
         )
 
     @property
     def is_on(self) -> bool | None:
-        if (self.coordinator.data or {}).get("live_available", True) is not True:
+        if not self.available:
             return None
         return (self.coordinator.data or {}).get("live", {}).get("con") == 1
+
+    @property
+    def extra_state_attributes(self):
+        stamp = (self.coordinator.data or {}).get("live_last_confirmed_at")
+        return {"last_confirmed_at": stamp.isoformat()} if stamp is not None else None
 
 
 class HoymilesBatteryHeatingSensor(HoymilesEntity, BinarySensorEntity):

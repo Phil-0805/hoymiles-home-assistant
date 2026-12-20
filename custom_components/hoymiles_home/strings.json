@@ -71,6 +71,7 @@
     "invalid_device_setting_value": {"message": "Enter a whole number within the displayed range."},
     "invalid_battery_cutoff": {"message": "Enter a whole battery cutoff percentage within the supported range."},
     "invalid_output_power": {"message": "Enter a whole output power value of at least 100 watts."},
+    "invalid_output_percentage": {"message": "Enter a whole percentage from 2 to 100."},
     "invalid_off_delay_preset": {"message": "Choose one of the displayed light or display off delays."},
     "invalid_indicator_option": {"message": "The battery indicator supports brightness and RGB color."},
     "invalid_indicator_color": {"message": "Enter an RGB color with three components."},
@@ -135,6 +136,7 @@
       "battery_charge_cutoff": {"name": "Charge cutoff SOC"},
       "battery_discharge_cutoff": {"name": "Discharge cutoff SOC"},
       "output_power_limit": {"name": "Output power limit"},
+      "output_power_limit_percent": {"name": "Output power limit percentage"},
       "display_brightness": {"name": "Display brightness"},
       "display_off_delay": {"name": "Display off delay"},
       "strip_off_delay": {"name": "Indicator strip off delay"}

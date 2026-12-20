@@ -4,16 +4,25 @@ import asyncio
 from copy import deepcopy
 import json
 from types import SimpleNamespace
-from unittest.mock import ANY, AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, call, patch
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
+from custom_components.hoymiles_home.const import (
+    STATION_COMMAND_STATUS_URL,
+    STATION_COMMAND_URL,
+    STATION_FEATURES_URL,
+    STATION_FIND_URL,
+)
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.diagnostics import _output_power_diagnostics
 from custom_components.hoymiles_home.errors import HoymilesConnectionError
-from custom_components.hoymiles_home.number import HoymilesOutputPowerNumber
+from custom_components.hoymiles_home.number import (
+    HoymilesHiFlowOutputPowerNumber,
+    HoymilesOutputPowerNumber,
+)
 from custom_components.hoymiles_home.output_power import (
     output_phases,
     output_write_data,
@@ -31,6 +40,100 @@ MULTI = {
     "power_a": 2000,
     "power_b": 2000,
 }
+
+HIFLOW_TREE = [{"type": 3, "id": 13, "model": "HF800WB"}]
+
+
+async def test_hiflow_uses_percentage_protocol_from_fresh_read_through_confirmation(hass):
+    api = HoymilesHomeClient(None, "synthetic@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    capability = {"status": 0, "data": '{"fm":{"pcl":"1"}}'}
+    current = {"status": 0, "data": {"id": 123, "config": {"power_limit": "80"}}}
+    confirmed = {"status": 0, "data": {"id": 123, "config": {"power_limit": "60"}}}
+    api._json = AsyncMock(
+        side_effect=[
+            capability, current, capability, current,
+            {"status": 0, "data": "synthetic-job"},
+            {"status": 0, "data": '{"code":"2"}'},
+            {"status": 0, "data": '{"code":"0"}'},
+            capability, confirmed,
+        ]
+    )
+    coordinator = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True)
+    coordinator.device_tree = deepcopy(HIFLOW_TREE)
+    manager = coordinator.output_settings
+    percent = HoymilesHiFlowOutputPowerNumber(coordinator, ENTRY)
+    watts = HoymilesOutputPowerNumber(coordinator, ENTRY)
+    try:
+        assert await manager._async_refresh()
+        assert percent.available and percent.native_value == 80
+        assert not watts.available and watts.native_value is None
+        with pytest.raises(HoymilesConnectionError):
+            await manager.async_set_power(100)
+        with patch("custom_components.hoymiles_home.home_commands.asyncio.sleep", AsyncMock()):
+            await percent.async_set_native_value(60)
+        assert percent.native_value == 60
+        assert _output_power_diagnostics(manager)["power_w"] is None
+        assert _output_power_diagnostics(manager)["power_percent"] == 60
+        read = [
+            call(STATION_FEATURES_URL, {"sid": 123, "ver": 1}, guard=None),
+            call(STATION_FIND_URL, {"sid": 123}, guard=None),
+        ]
+        assert api._json.await_args_list == [
+            *read,
+            *read,
+            call(
+                STATION_COMMAND_URL,
+                {"action": 8, "data": {"sid": 123, "power_limit": "60", "enable": 1}},
+                guard=ANY,
+            ),
+            call(STATION_COMMAND_STATUS_URL, {"id": "synthetic-job"}),
+            call(STATION_COMMAND_STATUS_URL, {"id": "synthetic-job"}),
+            *read,
+        ]
+    finally:
+        await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("capability", [{"fm": {"pcl": 2}}, {"fm": {"pcl": True}}, {"id": 124, "fm": {"pcl": 1}}])
+async def test_hiflow_requires_the_exact_station_percentage_capability(hass, capability):
+    api = HoymilesHomeClient(None, "synthetic@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock(return_value={"status": 0, "data": capability})
+    coordinator = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True)
+    coordinator.device_tree = deepcopy(HIFLOW_TREE)
+    manager = coordinator.output_settings
+    try:
+        assert not await manager._async_refresh()
+        with pytest.raises(HoymilesConnectionError):
+            await manager.async_set_power(60, percentage=True)
+        api._json.assert_awaited_once_with(
+            STATION_FEATURES_URL, {"sid": 123, "ver": 1}, guard=None
+        )
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_hiflow_rechecks_percentage_capability_before_writing(hass):
+    api = HoymilesHomeClient(None, "synthetic@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock(side_effect=[
+        {"status": 0, "data": {"fm": {"pcl": 1}}},
+        {"status": 0, "data": {"config": {"power_limit": "80"}}},
+        {"status": 0, "data": {"fm": {"pcl": 2}}},
+    ])
+    coordinator = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True)
+    coordinator.device_tree = deepcopy(HIFLOW_TREE)
+    manager = coordinator.output_settings
+    try:
+        assert await manager._async_refresh()
+        with pytest.raises(HoymilesConnectionError, match="Percentage power control is unavailable"):
+            await manager.async_set_power(60, percentage=True)
+        assert [args.args[0] for args in api._json.await_args_list] == [
+            STATION_FEATURES_URL, STATION_FIND_URL, STATION_FEATURES_URL,
+        ]
+    finally:
+        await coordinator.async_shutdown()
 
 
 @pytest.fixture

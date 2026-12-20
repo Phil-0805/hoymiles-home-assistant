@@ -243,6 +243,20 @@ next request on the same URI. HA keeps its three-second minimum and schedules
 these sampleless replies without an immediate URI lookup, while station totals
 continue independently. A later Live response can restore the measurements.
 
+The b19 export in [issue #67](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7868094854)
+shows `live_poll_delayed` with no live battery or SOC values. It cannot
+distinguish a sampleless reply from a longer scheduled wait after a valid reply.
+During either Enduser wait, HA can show the same station's last connected sample
+for up to one minute from its original timestamp. Entities mark retained values
+with `last_confirmed_at`. Energy integration and power-history sampling skip
+retained samples. Explicit offline data and errors clear the retained sample.
+
+The first sampleless reply keeps its Live URI. If sampleless replies persist
+for at least one minute, the integration resolves the URI once at the next
+server-scheduled poll. Subsequent waits still honor `dly`. A usable response
+allows recovery again in a later outage. This is HA recovery behavior. The
+export does not establish that the address was stale or how long the wait lasted.
+
 The battery direction override applies when a reported flow edge supplies the
 direction. When the zero-grid power balance supplies it, the sign follows that
 balance.

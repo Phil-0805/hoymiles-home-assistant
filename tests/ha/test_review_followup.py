@@ -338,11 +338,12 @@ async def test_invalid_enduser_delay_uses_bounded_recovery(delay):
     assert api._json.await_count == 2
 
 
-async def test_enduser_wait_allows_partial_setup_and_recovers_on_the_same_uri(hass):
+async def test_enduser_wait_allows_partial_setup_and_bounded_uri_recovery(hass):
     api = client("enduser")
     api._station_classifications[SID] = 5
     uri = "https://neapi.hoymiles.com/synthetic"
-    api._get_live_uri = AsyncMock(return_value=uri)
+    renewed = uri + "-renewed"
+    api._get_live_uri = AsyncMock(side_effect=[uri, renewed])
     api._json = AsyncMock(
         side_effect=[
             {"dly": 120_000},
@@ -384,8 +385,46 @@ async def test_enduser_wait_allows_partial_setup_and_recovers_on_the_same_uri(ha
             assert recovered["live"]["power"]["pv"] == 0
             assert coordinator._live_unavailable_reason is None
             assert api._json.await_count == 3
-            api._get_live_uri.assert_awaited_once_with(SID)
+            assert api._get_live_uri.await_count == 2
+            assert [call.args[0] for call in api._json.await_args_list] == [uri, uri, renewed]
             api.async_validate_station.assert_awaited_once_with(SID)
+        finally:
+            await coordinator.async_shutdown()
+
+
+async def test_enduser_wait_briefly_retains_display_without_integrating_energy(hass):
+    api = client("enduser")
+    sample = {"con": 1, "power": {"pv": 10, "bat": -1200, "load": 1200}, "soc": 35}
+    api.async_live = AsyncMock(side_effect=[sample, LiveDelay(120_000), sample])
+    api.async_validate_station = AsyncMock()
+    api.async_station_realtime = AsyncMock(return_value={"today_eq": 42})
+    entry = MockConfigEntry(domain=DOMAIN, data={"station_id": SID})
+    with freeze_time("2026-12-18T08:00:00Z") as clock:
+        coordinator = HoymilesHomeCoordinator(hass, api, SID, station_timezone=UTC)
+        coordinator._start_background_reads = MagicMock()
+        description = next(item for item in STATION_SENSORS if item.key == "battery_power")
+        sensor = HoymilesStationSensor(coordinator, entry, description)
+        try:
+            await coordinator.async_refresh()
+            clock.tick(timedelta(seconds=3))
+            await coordinator.async_refresh()
+            assert coordinator.data["live_available"] is False
+            assert sensor.available
+            assert sensor.native_value == -1200
+            assert sensor.extra_state_attributes["last_confirmed_at"] == "2026-12-18T08:00:00+00:00"
+            assert coordinator.update_interval == timedelta(seconds=57)
+            assert coordinator.data["battery_energy"]["discharge_wh"] == 0
+
+            clock.tick(timedelta(seconds=57))
+            await coordinator.async_refresh()
+            assert not sensor.available
+            assert api.async_live.await_count == 2
+
+            clock.tick(timedelta(seconds=63))
+            await coordinator.async_refresh()
+            assert sensor.available
+            assert coordinator.data["live_last_confirmed_at"] is None
+            assert coordinator.data["battery_energy"]["discharge_wh"] == 0
         finally:
             await coordinator.async_shutdown()
 

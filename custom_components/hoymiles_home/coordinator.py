@@ -135,6 +135,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._live_poll_at = datetime.min.replace(tzinfo=UTC)
         self._live_poll_station_id: int | None = None
         self._live_poll_pending = False
+        self._enduser_last_live: tuple[int, datetime, dict[str, Any]] | None = None
         self._battery_settings_updated = datetime.min.replace(tzinfo=UTC)
         self._battery_read_retry_at = None
         self._battery_read_retry_count = 0
@@ -950,16 +951,33 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     station_access_rows = await self._async_validate_station_access()
             now = datetime.now(UTC)
             battery_energy = self._update_battery_energy(live, now)
+            retained_at = None
             if live_available:
                 self._schedule_live_poll(
                     now, number(live.get("dly")) or 0, pending=False
                 )
+                if self.station_only and live_connected(live):
+                    self._enduser_last_live = (self.station_id, now, live)
+                else:
+                    self._enduser_last_live = None
             elif waiting_for_live or pending_live:
                 self.update_interval = max(
                     LIVE_MIN_INTERVAL, min(self._live_poll_at - now, STATION_INTERVAL)
                 )
+                if self._enduser_last_live is not None:
+                    sample_station, sample_at, sample = self._enduser_last_live
+                    remaining = sample_at + STATION_INTERVAL - now
+                    if (
+                        sample_station == self.station_id
+                        and timedelta(0) < remaining <= STATION_INTERVAL
+                    ):
+                        live, retained_at = sample, sample_at
+                        self.update_interval = min(self.update_interval, remaining)
+                    else:
+                        self._enduser_last_live = None
             else:
                 self.update_interval = STATION_INTERVAL
+                self._enduser_last_live = None
 
             if not self.device_tree and not self.station_only:
                 tree = await self.client.async_device_tree(self.station_id)
@@ -994,9 +1012,11 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             self._start_background_reads(now)
 
-            # Home Assistant logs failed coordinator refreshes. Report the
-            # live-only outage here when validated station data still refreshes.
-            live_unavailable = not live_available or not live_connected(live)
+            # Report a live-only outage when the station still refreshes but
+            # there is no usable current or briefly retained reading to show.
+            live_unavailable = (
+                not live_available and retained_at is None
+            ) or not live_connected(live)
             if live_unavailable != self._live_measurements_unavailable:
                 self._live_measurements_unavailable = live_unavailable
                 if live_unavailable:
@@ -1008,6 +1028,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 PV_POWER_SOURCE: self.pv_power_source,
                 "live": live,
                 "live_available": live_available,
+                "live_last_confirmed_at": retained_at,
                 "station": self.station,
                 "device_tree": self.device_tree,
                 "inverters": self.inverters,
@@ -1017,14 +1038,17 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "battery_settings": self.battery_settings,
             }
         except HoymilesAuthError as err:
+            self._enduser_last_live = None
             self._output_live_context = (self.station_id, "unavailable")
             self._reset_energy_samples()
             raise ConfigEntryAuthFailed(str(err)) from err
         except HoymilesRateLimitError as err:
+            self._enduser_last_live = None
             self._output_live_context = (self.station_id, "unavailable")
             self._reset_energy_samples()
             raise UpdateFailed(str(err), retry_after=err.retry_after) from err
         except HoymilesConnectionError as err:
+            self._enduser_last_live = None
             self._output_live_context = (self.station_id, "unavailable")
             self._reset_energy_samples()
             if (

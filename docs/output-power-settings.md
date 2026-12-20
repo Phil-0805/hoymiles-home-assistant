@@ -9,6 +9,52 @@ scope below describes its initial introduction. Fresh phase evidence and returne
 limits remain mandatory; see the [standalone review](standalone-hms-issue-38.md)
 for recognition rules, remaining limits and the pending hardware test.
 
+## HiFlow 800 percentage setting (issue #86)
+
+Hoymiles identifies the HF-800-WB as its
+[HiFlow 800 microinverter](https://www.hoymiles.com/products/hiflow-series.html).
+For a Home station with exactly one identified HF-800-WB and no storage,
+the integration checks the station's reported power-adjustment capability.
+It exposes **Output power limit percentage** when the station uses the
+percentage command and returns a valid setting. A configured 800 VA rating
+does not determine the setting or its command.
+
+The Android V3.0.1 (2026120400) Home app, package `com.hm.balcony`, uses
+`PvVm` and `OptionManage` to choose between different station power
+dialogs. Only the explicitly reported `fm.pcl=1` selects the percentage
+dialog `MicroCloudPowerRegulationActivity`. The app uses these exchanges:
+
+1. POST `/pvmc/api/0/station/sfl_g_c` with `{sid,ver:1}` and check `fm.pcl`.
+2. POST `/pvmc/api/0/station/find_c` with `{sid}` and read `config.power_limit`.
+3. POST `/pvmc/api/0/station_ctl/put_c` with
+   `{action:8,data:{sid,power_limit:"<whole percentage>",enable:1}}`.
+   The dialog allows writes from 2 to 100 percent.
+4. Poll `/pvmc/api/0/station_ctl/put_status_c` with the job ID.
+   Code 2 is pending and code 0 is success.
+
+The integration checks the opt-in controls and unchanged device tree before
+sending one write. It rereads the feature and setting to confirm the requested
+percentage. The station capability and initial read must both succeed.
+Firmware using `pcl=2` uses another dialog. The integration currently supports
+only the evidenced `pcl=1` percentage path for this model. Device validation
+on the reporter's station is pending.
+
+The Home XAPK was obtained from APKPure and inspected statically. Publisher
+authenticity has not been independently confirmed. SHA-256 for the XAPK is
+`c143bbbe1b801bc7f5faee3793b0ed957b58c9ff5203c8ee3c20dd0bc66c3c5f`;
+for the base APK it is
+`6724ffd097494bbef8e38b9dfaa7578e1dfac48bfbcd5a94e56e69dae76c0a2d`.
+On 2026-12-20, the public mobile route dictionary confirmed the four route
+paths above. Its SHA-256 is
+`4a29de76642fcbfc0e2b735c03ce26b911ec6394e31eefb6b258ab18ec08c261`.
+The public [web entry](https://global.hoymiles.com/website/) loaded
+`index-CQJgSTza.js` (SHA-256
+`eea107656fa84c41a4a672d23f28930bb4cc611e0782dbd2562ff934499de122`).
+Its basic plant settings route loaded `index-BWMU03bZ.js` (SHA-256
+`efb635ec094de28c6b12f994b5d9751d6418e74c590d4508b7c214d4dfb91e12`).
+That module did not establish the percentage command. The source for this
+command is the Android app and its public route dictionary.
+
 The public manufacturer web client was inspected on 2026-11-05. It exposes two
 different operations. The screenshot's output-power **upper limit** must not be
 silently substituted with the running output-power setting or grid-export limit.

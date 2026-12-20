@@ -33,6 +33,7 @@ from .battery import (
 from .const import (
     STATION_COMMAND_URL,
     STATION_COMMAND_STATUS_URL,
+    STATION_INTERVAL,
     AUTH_BASE_URL,
     AUTH_BASE_URLS,
     BATTERY_CONFIG_URL,
@@ -70,7 +71,9 @@ from .cloud_runtime import AccountRuntime, retry_delay
 from .home_commands import (
     async_cutoff_command,
     async_poll_station_setting_job,
+    async_read_hiflow_output,
     async_read_output_power,
+    async_write_hiflow_output,
     async_write_output_power,
     device_setting_address,
 )
@@ -189,6 +192,8 @@ class HoymilesHomeClient:
         self._station_metadata_lock = asyncio.Lock()
         self._live_uri: str | None = None
         self._live_station_id: int | None = None
+        self._enduser_live_wait_since: datetime | None = None
+        self._enduser_live_renewed = False
         self._cloud_log_states = {}
         self._auth_version = None
         self._auth_dc = None
@@ -1081,6 +1086,8 @@ class HoymilesHomeClient:
             if self._live_station_id != station_id:
                 self._live_uri = None
                 self._live_station_id = station_id
+                self._enduser_live_wait_since = None
+                self._enduser_live_renewed = False
         request = (
             {"sid": station_id, "m": 0}
             if self.supports_home_features
@@ -1123,8 +1130,21 @@ class HoymilesHomeClient:
                 self._cloud_report("live_data", "invalid_live_data")
                 raise
             if isinstance(outcome, LiveDelay):
+                now = datetime.now(UTC)
+                if self._enduser_live_wait_since is None:
+                    self._enduser_live_wait_since = now
+                elif (
+                    not self._enduser_live_renewed
+                    and now - self._enduser_live_wait_since >= STATION_INTERVAL
+                ):
+                    # The next due poll resolves the address. The coordinator
+                    # still honors this wait and does not send an extra Live poll.
+                    self._enduser_live_renewed = True
+                    self._live_uri = None
                 return outcome
             if isinstance(outcome, dict):
+                self._enduser_live_wait_since = None
+                self._enduser_live_renewed = False
                 if delay_hint_retried:
                     CLOUD_LOGGER.debug(
                         "Cloud live retry recovered: stage=live_data first_sample=delay_without_telemetry"
@@ -1633,6 +1653,25 @@ class HoymilesHomeClient:
             self._async_submit_station_setting,
             self._async_poll_station_setting_job,
             station_id,
+        )
+
+    async def async_hiflow_output_settings(self, station_id):
+        if not self.supports_home_features:
+            raise HoymilesConnectionError("Percentage output control requires S-Miles Home")
+        return await async_read_hiflow_output(
+            self._async_submit_station_setting, station_id
+        )
+
+    async def async_write_hiflow_output_settings(self, station_id, value, *, guard):
+        if not self.supports_home_features:
+            raise HoymilesConnectionError("Percentage output control requires S-Miles Home")
+        await async_write_hiflow_output(
+            self._async_submit_station_setting,
+            self._json,
+            self._unwrap,
+            station_id,
+            value,
+            guard,
         )
 
     async def async_write_output_power_settings(

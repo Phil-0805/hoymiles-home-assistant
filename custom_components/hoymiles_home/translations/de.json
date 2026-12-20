@@ -71,6 +71,7 @@
     "invalid_device_setting_value": {"message": "Gib eine ganze Zahl im angezeigten Bereich ein."},
     "invalid_battery_cutoff": {"message": "Gib für die Batterieschlussstufe einen ganzzahligen Prozentwert im unterstützten Bereich ein."},
     "invalid_output_power": {"message": "Gib eine ganzzahlige Ausgangsleistung von mindestens 100 Watt ein."},
+    "invalid_output_percentage": {"message": "Gib eine ganze Zahl von 2 bis 100 Prozent ein."},
     "invalid_off_delay_preset": {"message": "Wähle eine der angezeigten Ausschaltzeiten für Licht oder Display."},
     "invalid_indicator_option": {"message": "Die Batterieanzeige unterstützt Helligkeit und RGB-Farbe."},
     "invalid_indicator_color": {"message": "Gib eine RGB-Farbe mit drei Komponenten ein."},
@@ -135,6 +136,7 @@
       "battery_charge_cutoff": {"name": "Ladeschlussstufe"},
       "battery_discharge_cutoff": {"name": "Entladeschlussstufe"},
       "output_power_limit": {"name": "Ausgangsleistungsgrenze"},
+      "output_power_limit_percent": {"name": "Ausgangsleistungsgrenze in Prozent"},
       "display_brightness": {"name": "Displayhelligkeit"},
       "display_off_delay": {"name": "Display Ausschaltverzögerung"},
       "strip_off_delay": {"name": "Leuchtstreifen Ausschaltverzögerung"}

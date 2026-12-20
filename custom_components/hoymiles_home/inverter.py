@@ -10,6 +10,8 @@ from .const import DEFAULT_PORT_COUNT
 # Only an explicit model number is evidence of a model/physical input count.
 # Serial numbers, numeric model IDs and installed PV modules are not equivalent.
 _HMS_MODEL = re.compile(r"\bHMS-\d+(?:DW|W)?-([124])(?:WB|T)\b", re.IGNORECASE)
+HIFLOW_800_MODEL = "HF-800-WB"
+_HIFLOW_800 = re.compile(r"\bHF-?800-?WB\b", re.IGNORECASE)
 # HMT-1800/2250-6T: six physical PV inputs (three MPPTs, two inputs each).
 # Model/port recognition does not extend the HMS-only control target below.
 _HMT_MODEL = re.compile(r"\bHMT-(?:1800|2250)-(6)T\b", re.IGNORECASE)
@@ -78,6 +80,11 @@ def inverter_model(inverter: dict[str, Any]) -> str:
     for key in ("model_no", "model", "model_name", "name"):
         value = inverter.get(key)
         if isinstance(value, str):
+            model = value.strip()
+            if key != "name" and (
+                _HIFLOW_800.fullmatch(model) or model.casefold() == "hiflow 800"
+            ):
+                return HIFLOW_800_MODEL
             for pattern in (_HMS_MODEL, _HMT_MODEL):
                 if match := pattern.search(value):
                     return match.group(0).upper()
@@ -140,19 +147,32 @@ def pv_only_topology(tree: Any) -> bool:
 def standalone_hms_assessment(
     tree: Any, enriched: Any = None, *, station_id: int | None = None
 ) -> tuple[dict | None, str]:
-    """Recognize one explicit HMS with optional DTU/repeater nodes.
+    """Recognize one explicit HMS with optional DTU/repeater nodes."""
+    return _standalone_assessment(tree, enriched, station_id=station_id)
 
-    Unknown, empty, malformed and mixed trees retain the existing battery path.
-    This is a narrow station-level capability, not a guessed battery address.
-    """
+
+def standalone_output_target(tree, enriched, *, station_id):
+    """Recognize a standalone inverter with a known output protocol."""
+    target, _ = _standalone_assessment(
+        tree, enriched, station_id=station_id, allow_hiflow=True
+    )
+    return target
+
+
+def _standalone_assessment(tree, enriched, *, station_id, allow_hiflow=False):
     inverters = []
     identities = set()
     reason = "no_inverter"
 
+    def supported(model):
+        return bool(_HMS_MODEL.fullmatch(model)) or (
+            allow_hiflow and model == HIFLOW_800_MODEL
+        )
+
     def model_for(node):
         nonlocal reason
         model = inverter_model(node)
-        if _HMS_MODEL.fullmatch(model):
+        if supported(model):
             return model
         # Supplemental metadata may supply a model, never a device identity or
         # topology. It must still describe this exact original Home-tree node.
@@ -187,7 +207,7 @@ def standalone_hms_assessment(
             return None
         model = inverter_model(candidate)
         reason = "unsupported_model"
-        return model if _HMS_MODEL.fullmatch(model) else None
+        return model if supported(model) else None
 
     def has_storage(value):
         if isinstance(value, dict):

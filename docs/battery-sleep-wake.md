@@ -43,7 +43,7 @@ or transport failures do not trigger resubmission. A confirmation error can occu
 after the command has reached the device: check the app before another press.
 No optimistic persistent sleep state, retries of writes, automatic overnight
 schedule, telemetry inference or changes to output-power settings are added.
-Cloud log stages are fixed `battery_sleep_command` / `battery_sleep_status`;
+Cloud log stages are fixed `battery_sleep_command` / `station_command_status`;
 serials, job IDs, raw responses and server messages are not exported.
 
 ## Public web evidence, inspected 2026-11-29

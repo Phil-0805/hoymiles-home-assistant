@@ -8,7 +8,7 @@ import json
 from .cloud_json import setting_integer
 from .device_settings import DeviceSettings, settings_equal
 from .errors import HoymilesAuthError, HoymilesConnectionError, HoymilesSettingsError
-from .inverter import standalone_hms_target
+from .inverter import HIFLOW_800_MODEL, standalone_output_target
 
 
 def output_phases(data):
@@ -144,7 +144,7 @@ class OutputPowerSettings(DeviceSettings):
     @property
     def polling_paused(self):
         # No clock/zero-power heuristic, and never extend this gate to storage.
-        target = standalone_hms_target(
+        target = standalone_output_target(
             self.get_tree(), self.get_inverters(), station_id=self.station_id
         )
         state = self.get_live_state()
@@ -192,16 +192,29 @@ class OutputPowerSettings(DeviceSettings):
 
     def _target(self, feature):
         tree = self.get_tree()
-        standalone = standalone_hms_target(
+        standalone = standalone_output_target(
             tree, self.get_inverters(), station_id=self.station_id
         )
         if standalone is not None:
             return {"station_id": self.station_id, **standalone}
         return super()._target(feature)
 
+    @staticmethod
+    def _is_hiflow_target(target):
+        return (
+            target is not None
+            and target.get("inverter", {}).get("model") == HIFLOW_800_MODEL
+        )
+
+    @property
+    def uses_percentage(self):
+        return self._is_hiflow_target(self._target("output_power"))
+
     async def _read(self, feature, target=None):
         read_target = deepcopy(target if target is not None else self._target(feature))
         try:
+            if self._is_hiflow_target(read_target):
+                return await self.client.async_hiflow_output_settings(self.station_id)
             return validate_output_settings(
                 await self.client.async_output_power_settings(self.station_id)
             )
@@ -249,11 +262,10 @@ class OutputPowerSettings(DeviceSettings):
             return None
         return max(0, min(2**31 - 1, int((datetime.now(UTC) - stamp).total_seconds())))
 
-    async def async_set_power(self, value):
-        if type(value) is not int or not 100 <= value <= 2**31 - 1:
-            raise HoymilesConnectionError(
-                "Output power must be a whole watt value of at least 100 W"
-            )
+    async def async_set_power(self, value, *, percentage=False):
+        minimum, maximum = (2, 100) if percentage else (100, 2**31 - 1)
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise HoymilesConnectionError("Output power is outside the allowed range")
         feature = "output_power"
         try:
             async with self.lock, asyncio.timeout(120):
@@ -264,7 +276,11 @@ class OutputPowerSettings(DeviceSettings):
                         "Output power settings are unavailable"
                     )
                 target = self._target(feature)
-                if target is None or target != self.target:
+                if (
+                    target is None
+                    or target != self.target
+                    or self._is_hiflow_target(target) != percentage
+                ):
                     raise HoymilesConnectionError(
                         "Output control target changed or is ambiguous"
                     )
@@ -284,14 +300,20 @@ class OutputPowerSettings(DeviceSettings):
                     raise HoymilesConnectionError(
                         "Output phase layout changed during preflight"
                     )
-                output_write_data(fresh, value)
                 expected = deepcopy(fresh)
                 expected["values"]["total"] = value
+                if not percentage:
+                    output_write_data(fresh, value)
                 if settings_equal(fresh, expected):
                     return
-                await self.client.async_write_output_power_settings(
-                    station_id, fresh, value, guard=guard
-                )
+                if percentage:
+                    await self.client.async_write_hiflow_output_settings(
+                        station_id, value, guard=guard
+                    )
+                else:
+                    await self.client.async_write_output_power_settings(
+                        station_id, fresh, value, guard=guard
+                    )
                 if not await self._async_readback_matches(
                     feature,
                     target,
