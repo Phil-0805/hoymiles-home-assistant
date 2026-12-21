@@ -1,7 +1,7 @@
 """Issue 38: matching metadata, independent settings and honest chart sample age."""
 
 from copy import deepcopy
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 import json
 import logging
 import struct

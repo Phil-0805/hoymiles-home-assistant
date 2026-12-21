@@ -198,6 +198,14 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._publish_device_settings,
             get_inverters=lambda: self.inverters,
             get_live_state=self._output_read_live_state,
+            confirmed_pv_only=self._confirmed_pv_only_for_output,
+        )
+
+    def _confirmed_pv_only_for_output(self) -> bool:
+        return (
+            self._battery_capability_context == (self.station_id, self.device_tree)
+            and self._station_access_validated
+            and self._station_access_validated_id == self.station_id
         )
 
     def _output_read_live_state(self):
@@ -507,11 +515,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._consumption_wh = 0.0
             self._enduser_battery_sampled_today = False
             self._enduser_battery_direction_changed_today = False
-            self._last_battery_power = None
-            self._last_battery_relay_status = None
-            self._last_battery_sample = None
-            self._last_load_power = None
-            self._last_load_sample = None
+            self._reset_energy_samples()
 
         power = live.get("power")
         power = power if isinstance(power, dict) and live_connected(live) else {}
@@ -1041,19 +1045,13 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "battery_settings": self.battery_settings,
             }
         except HoymilesAuthError as err:
-            self._enduser_last_live = None
-            self._output_live_context = (self.station_id, "unavailable")
-            self._reset_energy_samples()
+            self._clear_failed_live_refresh()
             raise ConfigEntryAuthFailed(str(err)) from err
         except HoymilesRateLimitError as err:
-            self._enduser_last_live = None
-            self._output_live_context = (self.station_id, "unavailable")
-            self._reset_energy_samples()
+            self._clear_failed_live_refresh()
             raise UpdateFailed(str(err), retry_after=err.retry_after) from err
         except HoymilesConnectionError as err:
-            self._enduser_last_live = None
-            self._output_live_context = (self.station_id, "unavailable")
-            self._reset_energy_samples()
+            self._clear_failed_live_refresh()
             if (
                 self.data is None
                 and self.station_only
@@ -1066,8 +1064,13 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ) from err
             raise UpdateFailed(str(err)) from err
 
+    def _clear_failed_live_refresh(self) -> None:
+        self._enduser_last_live = None
+        self._output_live_context = (self.station_id, "unavailable")
+        self._reset_energy_samples()
+
     def _reset_energy_samples(self) -> None:
-        """Do not integrate across a failed refresh, even a short interruption."""
+        """Break energy integration at day boundaries or missing measurements."""
         self._last_battery_power = self._last_battery_sample = None
         self._last_battery_relay_status = None
         self._last_load_power = self._last_load_sample = None

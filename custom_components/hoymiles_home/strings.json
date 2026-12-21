@@ -92,6 +92,7 @@
       "battery_sleep": {"name": "Put battery to sleep"},
       "battery_wake": {"name": "Wake battery"},"refresh_battery_settings": {"name": "Refresh battery settings"}, "refresh_output_power": {"name": "Refresh output power settings"}, "refresh_battery_cutoffs": {"name": "Refresh battery cutoffs"}, "refresh_device_settings": {"name": "Refresh heating and display settings"}},
     "sensor": {
+      "output_power_limit_read_only": {"name": "Output power limit (read-only)"},
       "pv_power_history": {"name": "PV power (history)"},
       "load_power_history": {"name": "Load power (history)"},
       "grid_power_history": {"name": "Grid power (history)"},

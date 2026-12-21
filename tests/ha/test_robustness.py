@@ -15,7 +15,6 @@ from custom_components.hoymiles_home.api import (
     HoymilesRateLimitError,
 )
 from custom_components.hoymiles_home.battery import (
-    BatterySettingsError,
     confirmed_reserve_soc,
     parse_work_mode_settings,
 )

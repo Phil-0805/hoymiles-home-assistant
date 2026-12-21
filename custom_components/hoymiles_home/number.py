@@ -251,6 +251,7 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
         return (
             self.coordinator.last_update_success
             and self.controls_enabled
+            and not self.manager.read_only
             and self.manager.display_status() != "unavailable"
             and bool(self._output_for_unit())
         )

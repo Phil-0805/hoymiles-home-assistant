@@ -17,6 +17,7 @@ from argon2.low_level import Type, hash_secret_raw
 
 from .battery_telemetry import parse_battery_temperatures
 from .device_settings import (
+    device_address,
     parse_heating,
     parse_lighting,
 )
@@ -76,6 +77,8 @@ from .home_commands import (
     async_write_hiflow_output,
     async_write_output_power,
     device_setting_address,
+    put_command_job_id,
+    settings_job_id,
 )
 from .enduser import (
     ES_CLASSIFICATIONS,
@@ -1367,10 +1370,10 @@ class HoymilesHomeClient:
             STATION_SETTING_READ_URL,
             {"action": WORK_MODE_SETTINGS_ACTION, "data": {"sid": station_id}},
         )
-        job_id = self._unwrap(response)
-        if type(job_id) not in (str, int) or not str(job_id) or len(str(job_id)) > 256:
+        job_id = settings_job_id(self._unwrap(response))
+        if job_id is None:
             raise HoymilesConnectionError("Work mode read returned no command id")
-        status = await self._async_poll_station_setting_job(str(job_id))
+        status = await self._async_poll_station_setting_job(job_id)
         try:
             return parse_work_mode_settings(status)
         except BatterySettingsError as err:
@@ -1556,14 +1559,10 @@ class HoymilesHomeClient:
                 },
                 guard=guard,
             )
-            job_id = self._unwrap(response)
-            if (
-                type(job_id) not in (str, int)
-                or not str(job_id)
-                or len(str(job_id)) > 256
-            ):
+            job_id = settings_job_id(self._unwrap(response))
+            if job_id is None:
                 raise HoymilesConnectionError("Work mode write returned no command id")
-            status = await self._async_poll_station_setting_job(str(job_id))
+            status = await self._async_poll_station_setting_job(job_id)
             if status.get("code") != 0:
                 raise HoymilesConnectionError("Work mode write failed")
             return
@@ -1585,10 +1584,7 @@ class HoymilesHomeClient:
         if (
             not self.supports_home_features
             or type(sleep) is not bool
-            or not isinstance(serial, str)
-            or not re.fullmatch(r"[0-9A-Fa-f]{12,24}", serial)
-            or len(set(serial.lower())) == 1
-            and serial[0].lower() in "0f"
+            or not device_address(serial)
         ):
             raise HoymilesSettingsError(
                 "no_unique_target", "Invalid battery command target"
@@ -1603,15 +1599,8 @@ class HoymilesHomeClient:
                 guard=guard,
             )
         )
-        if (
-            type(job) not in (str, int)
-            or type(job) is int
-            and job <= 0
-            or not str(job).strip()
-            or str(job) != str(job).strip()
-            or any(ord(char) < 32 or ord(char) == 127 for char in str(job))
-            or len(str(job)) > 256
-        ):
+        job = put_command_job_id(job)
+        if job is None:
             raise HoymilesSettingsError(
                 "invalid_command_id", "Battery command returned no id"
             )
@@ -1621,7 +1610,7 @@ class HoymilesHomeClient:
             status = self._unwrap(
                 await self._json(
                     STATION_COMMAND_STATUS_URL,
-                    {"id": str(job)},
+                    {"id": job},
                     guard=guard,
                 )
             )
@@ -1723,7 +1712,8 @@ class HoymilesHomeClient:
                 guard=guard,
             )
         )
-        if type(result) not in (str, int) or not str(result) or len(str(result)) > 256:
+        job_id = settings_job_id(result)
+        if job_id is None:
             raise HoymilesSettingsError(
                 "invalid_command_id", "Device settings returned no command id"
             )
@@ -1732,7 +1722,7 @@ class HoymilesHomeClient:
             status = self._unwrap(
                 await self._json(
                     f"{DATA_BASE_URL}/pvm-ctl/api/0/dev/setting/status",
-                    {"id": str(result)},
+                    {"id": job_id},
                 )
             )
             if isinstance(status, str):

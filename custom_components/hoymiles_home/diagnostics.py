@@ -103,6 +103,7 @@ def _output_power_diagnostics(manager):
     return {
         "enabled": getattr(manager, "enabled", False) is True,
         "status": status if status in statuses else "unavailable",
+        "read_only": getattr(manager, "read_only", False) is True,
         "last_error": _settings_error_diagnostics(manager, "output_power"),
         "action": (
             action

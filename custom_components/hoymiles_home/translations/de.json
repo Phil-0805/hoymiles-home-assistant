@@ -92,6 +92,7 @@
       "battery_sleep": {"name": "Batterie in Ruhezustand versetzen"},
       "battery_wake": {"name": "Batterie aufwecken"},"refresh_battery_settings": {"name": "Batterieeinstellungen aktualisieren"}, "refresh_output_power": {"name": "Ausgangsleistung aktualisieren"}, "refresh_battery_cutoffs": {"name": "Lade-/Entladeschluss aktualisieren"}, "refresh_device_settings": {"name": "Heizungs- und Displayeinstellungen aktualisieren"}},
     "sensor": {
+      "output_power_limit_read_only": {"name": "Ausgangsleistungsgrenze (nur Lesen)"},
       "pv_power_history": {"name": "PV-Leistung (Historie)"},
       "load_power_history": {"name": "Hausverbrauch (Historie)"},
       "grid_power_history": {"name": "Netzleistung (Historie)"},

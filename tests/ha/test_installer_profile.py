@@ -1,7 +1,6 @@
 """Installer protocol from the static V3.14.0 APK; no account requests."""
 
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
