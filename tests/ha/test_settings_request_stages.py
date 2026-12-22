@@ -7,7 +7,7 @@ import pytest
 from aiohttp import ClientResponseError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
-from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError, STAGES
+from custom_components.hoymiles_home.cloud_logging import STAGES
 from custom_components.hoymiles_home.const import (
     DATA_BASE_URL,
     STATION_SETTING_READ_URL,

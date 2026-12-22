@@ -22,6 +22,23 @@ from .telemetry import (
 from .errors import SETTINGS_ERROR_REASONS, SETTINGS_DIAGNOSTIC_FIELDS
 
 
+def _enduser_grid_diagnostics(direction):
+    if not isinstance(direction, dict):
+        return None
+    flow = direction.get("flow")
+    sign = direction.get("reported_power_sign")
+    return {
+        "flow": flow if type(flow) is str and flow in FLOW_STATES else None,
+        "reported_power_sign": (
+            sign if type(sign) is str and sign in POWER_SIGNS else None
+        ),
+        "flow_reversed": direction.get("flow_reversed") is True,
+        "corrected_from_power_balance": (
+            direction.get("corrected_from_power_balance") is True
+        ),
+    }
+
+
 def _settings_error_diagnostics(manager, feature):
     errors = getattr(manager, "last_error", {})
     error = errors.get(feature) if isinstance(errors, dict) else None
@@ -103,6 +120,7 @@ def _output_power_diagnostics(manager):
     return {
         "enabled": getattr(manager, "enabled", False) is True,
         "status": status if status in statuses else "unavailable",
+        "read_only": getattr(manager, "read_only", False) is True,
         "last_error": _settings_error_diagnostics(manager, "output_power"),
         "action": (
             action
@@ -335,6 +353,11 @@ async def async_get_config_entry_diagnostics(
             ),
         },
         "pv_power": pv_power_details(data),
+        "enduser_grid_direction": (
+            _enduser_grid_diagnostics(live.get("_enduser_grid_direction"))
+            if profile == "enduser"
+            else None
+        ),
         "battery_cutoffs": _cutoff_diagnostics(
             getattr(coordinator, "cutoff_settings", None)
         ),

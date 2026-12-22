@@ -366,6 +366,39 @@ def test_combined_correction_does_not_change_house_only_inference_or_classificat
 
 
 @pytest.mark.parametrize(
+    "changes,extra_edges,options,expected_grid,corrected",
+    [
+        ({}, [], {}, 1791, True),
+        ({"gp": -1791}, [], {}, 1791, True),
+        ({"gp": 1801}, [], {}, 1801, True),
+        ({"gp": 1802}, [], {}, -1802, False),
+        ({"gp": 0}, [], {}, 0, False),
+        ({"pp": None}, [], {}, -1791, False),
+        ({"lp": -5894}, [], {}, -1791, False),
+        ({"bp": None}, [], {}, -1791, False),
+        ({"sp": 1}, [], {}, -1791, False),
+        ({"sp": "invalid"}, [], {}, -1791, False),
+        ({}, [{"o": 4, "i": 50}], {}, -1791, False),
+        ({}, [{"o": 4, "i": 2}], {}, -1791, False),
+        ({}, [{"o": 1, "i": 10}], {}, None, False),
+        ({}, [], {"reverse_battery_flow": True}, -1791, False),
+        ({}, [], {"reverse_grid_flow": True}, 1791, False),
+        ({"pp": 1000, "lp": 1000, "bp": 1791}, [], {}, -1791, False),
+    ],
+)
+def test_enduser_grid_balance_requires_unambiguous_complete_sample(
+    changes, extra_edges, options, expected_grid, corrected
+):
+    payload = es(
+        es={"pp": 44, "lp": 5894, "gp": 1791, "bp": 4059, **changes},
+        flow=[{"o": 10, "i": 1}, {"o": 2, "i": 10}, *extra_edges],
+    )
+    live = parse_live(payload, 5, **options)
+    assert live["power"].get("grid") == expected_grid
+    assert live["_enduser_grid_direction"]["corrected_from_power_balance"] is corrected
+
+
+@pytest.mark.parametrize(
     "path",
     [
         "/pvmc/api/0/station_ctl/write_c",
@@ -955,6 +988,38 @@ async def test_issue_76_grid_charge_reaches_grid_and_daily_charge_sensors(
     assert entities["battery_power"].native_value == 11310
     assert entities["battery_charge_energy_today"].native_value == 31.417
     assert entities["battery_discharge_energy_today"].native_value == 0
+
+
+async def test_issue_90_import_and_export_reach_grid_sensor(
+    enduser_energy_station, hass
+):
+    coordinator, publish, entities = enduser_energy_station
+    await publish(
+        es(
+            es={"pp": 44, "lp": 5894, "gp": "-1791", "bp": 4059, "sp": 0},
+            flow=[{"o": 10, "i": 1}, {"o": 2, "i": 10}],
+        )
+    )
+    assert entities["grid_power"].native_value == 1791
+    assert entities["battery_power"].native_value == -4059
+    diagnostic = await async_get_config_entry_diagnostics(
+        hass, SimpleNamespace(runtime_data=coordinator)
+    )
+    assert diagnostic["enduser_grid_direction"] == {
+        "flow": "in",
+        "reported_power_sign": "negative",
+        "flow_reversed": False,
+        "corrected_from_power_balance": True,
+    }
+
+    await publish(
+        es(
+            es={"pp": 8813, "lp": 3491, "gp": 2538, "bp": 2784, "sp": 0},
+            flow=[{"o": 4, "i": 1}, {"o": 4, "i": 2}, {"o": 4, "i": 10}],
+        )
+    )
+    assert entities["grid_power"].native_value == -2538
+    assert entities["battery_power"].native_value == 2784
 
 
 @pytest.mark.parametrize(

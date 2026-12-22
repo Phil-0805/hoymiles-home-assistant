@@ -1,7 +1,7 @@
 """Exercise setup using Home Assistant's flow manager and real selectors."""
 
 import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_USER

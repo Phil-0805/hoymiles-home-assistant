@@ -8,7 +8,11 @@ import json
 from .cloud_json import setting_integer
 from .device_settings import DeviceSettings, settings_equal
 from .errors import HoymilesAuthError, HoymilesConnectionError, HoymilesSettingsError
-from .inverter import HIFLOW_800_MODEL, standalone_output_target
+from .inverter import (
+    HIFLOW_800_MODEL,
+    standalone_output_target,
+    standalone_pv_read_target,
+)
 
 
 def output_phases(data):
@@ -133,25 +137,26 @@ def output_write_data(settings, value):
 class OutputPowerSettings(DeviceSettings):
     """Reuse scheduled reads and cooldowns; preserve current phase settings."""
 
-    def __init__(self, *args, get_inverters=None, get_live_state=None):
+    def __init__(
+        self, *args, get_inverters=None, get_live_state=None, confirmed_pv_only=None
+    ):
         super().__init__(*args, features=("output_power",))
         self.output = None
         self.confirmed_target = None
-        self.get_inverters = get_inverters or (lambda: [])
+        self.get_inverters = get_inverters or list
         self.get_live_state = get_live_state or (lambda: None)
+        self.confirmed_pv_only = confirmed_pv_only or (lambda: False)
         self._rejected_read_target = None
 
     @property
     def polling_paused(self):
         # No clock/zero-power heuristic, and never extend this gate to storage.
-        target = standalone_output_target(
-            self.get_tree(), self.get_inverters(), station_id=self.station_id
-        )
+        target = self._target("output_power")
         state = self.get_live_state()
-        return target is not None and (
+        return target is not None and "inverter" in target and (
             state == "offline"
             or state == "unavailable"
-            and self._rejected_read_target == {"station_id": self.station_id, **target}
+            and self._rejected_read_target == target
         )
 
     def available(self, feature):
@@ -190,7 +195,7 @@ class OutputPowerSettings(DeviceSettings):
             return False
         return await super().async_refresh()
 
-    def _target(self, feature):
+    def _control_target(self, feature):
         tree = self.get_tree()
         standalone = standalone_output_target(
             tree, self.get_inverters(), station_id=self.station_id
@@ -198,6 +203,25 @@ class OutputPowerSettings(DeviceSettings):
         if standalone is not None:
             return {"station_id": self.station_id, **standalone}
         return super()._target(feature)
+
+    def _target(self, feature):
+        target = self._control_target(feature)
+        if target is not None or not self.confirmed_pv_only():
+            return target
+        tree = self.get_tree()
+        standalone = standalone_pv_read_target(tree, station_id=self.station_id)
+        if standalone is None:
+            return None
+        return {
+            "station_id": self.station_id,
+            **standalone,
+            "read_only": True,
+            "tree": deepcopy(tree),
+        }
+
+    @property
+    def read_only(self):
+        return (self._target("output_power") or {}).get("read_only") is True
 
     @staticmethod
     def _is_hiflow_target(target):
@@ -208,7 +232,7 @@ class OutputPowerSettings(DeviceSettings):
 
     @property
     def uses_percentage(self):
-        return self._is_hiflow_target(self._target("output_power"))
+        return self._is_hiflow_target(self._control_target("output_power"))
 
     async def _read(self, feature, target=None):
         read_target = deepcopy(target if target is not None else self._target(feature))
@@ -266,6 +290,10 @@ class OutputPowerSettings(DeviceSettings):
         minimum, maximum = (2, 100) if percentage else (100, 2**31 - 1)
         if type(value) is not int or not minimum <= value <= maximum:
             raise HoymilesConnectionError("Output power is outside the allowed range")
+        if self.read_only:
+            raise HoymilesConnectionError(
+                "Output power control requires a verified inverter model"
+            )
         feature = "output_power"
         try:
             async with self.lock, asyncio.timeout(120):
@@ -275,7 +303,7 @@ class OutputPowerSettings(DeviceSettings):
                     raise HoymilesConnectionError(
                         "Output power settings are unavailable"
                     )
-                target = self._target(feature)
+                target = self._control_target(feature)
                 if (
                     target is None
                     or target != self.target
@@ -284,8 +312,14 @@ class OutputPowerSettings(DeviceSettings):
                     raise HoymilesConnectionError(
                         "Output control target changed or is ambiguous"
                     )
+
                 def guard():
-                    self._check_write_context(feature, station_id, target)
+                    self._check_controls()
+                    if (
+                        self.station_id != station_id
+                        or self._control_target(feature) != target
+                    ):
+                        raise HoymilesConnectionError("Device control target changed")
                     if self.get_tree() != tree:
                         raise HoymilesConnectionError("Output control device tree changed")
 

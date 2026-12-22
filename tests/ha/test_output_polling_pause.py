@@ -7,17 +7,26 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.hoymiles_home.const import DOMAIN
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.diagnostics import _output_power_diagnostics
 from custom_components.hoymiles_home.errors import HoymilesConnectionError
 from custom_components.hoymiles_home.output_power import parse_output_settings
 from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
 from custom_components.hoymiles_home.button import HoymilesRefreshOutputPowerButton
+from custom_components.hoymiles_home.number import HoymilesOutputPowerNumber
+from custom_components.hoymiles_home.sensor import (
+    HoymilesReadOnlyOutputPowerSensor,
+    async_setup_entry,
+)
 
 HMS = [{"type": 3, "id": 99, "model_no": "HMS-2000-4WB"}]
 STORAGE = [{"type": 12, "sn": "ABCDEF000001", "dtu_sn": "ABCDEF000002"}]
 SETTINGS = parse_output_settings({"power": 600, "max_power": 2000}, [])
+UNKNOWN_PV = [{"type": 3, "id": 99}]
+PV_ONLY_ROW = {"sid": 123, "battery_capability": "pv_without_battery"}
 
 
 @pytest.fixture
@@ -44,6 +53,96 @@ async def system(hass, freezer):
     api.reset_mock()
     yield c, api, c.output_settings
     await c.async_shutdown()
+
+
+async def test_confirmed_pv_without_model_exposes_read_only_station_setting(
+    system, hass, freezer
+):
+    c, api, manager = system
+    c.update_interval = None
+    c.device_tree = deepcopy(UNKNOWN_PV)
+    c.inverters = []
+    c._output_live_context = (123, "unavailable")
+    entry = MockConfigEntry(domain=DOMAIN, data={"station_id": 123})
+    entry.add_to_hass(hass)
+    entry.runtime_data = c
+    entities = []
+    await async_setup_entry(hass, entry, entities.extend)
+    c.data = {}
+    await c._async_check_battery_capability([PV_ONLY_ROW])
+    assert not c.battery_reads_applicable
+    assert await manager._async_refresh()
+    (sensor,) = [
+        item for item in entities if isinstance(item, HoymilesReadOnlyOutputPowerSensor)
+    ]
+    assert sensor.available and sensor.native_value == 600
+    number = HoymilesOutputPowerNumber(c, entry)
+    assert not number.available
+    assert _output_power_diagnostics(manager)["read_only"] is True
+    with pytest.raises(HoymilesConnectionError, match="verified inverter model"):
+        await manager.async_set_power(700)
+    api.async_output_power_settings.assert_awaited_once_with(123)
+    api.async_write_output_power_settings.assert_not_awaited()
+    api.async_write_hiflow_output_settings.assert_not_awaited()
+
+    confirmed_at = sensor.extra_state_attributes["last_confirmed_at"]
+    c._output_live_context = (123, "offline")
+    freezer.tick(3600)
+    assert manager.start() is None
+    assert sensor.available and sensor.native_value == 600
+    assert sensor.extra_state_attributes == {
+        "value_status": "last_confirmed",
+        "last_confirmed_at": confirmed_at,
+    }
+
+    c._output_live_context = (123, "available")
+    c.device_tree = deepcopy(HMS)
+    assert not sensor.available and not number.available
+    with pytest.raises(HoymilesConnectionError):
+        await manager.async_set_power(700)
+    api.async_output_power_settings.assert_awaited_once_with(123)
+    assert await manager._async_refresh()
+    assert number.available and not sensor.available
+
+
+@pytest.mark.parametrize(
+    ("tree", "stations"),
+    [
+        (UNKNOWN_PV, []),
+        (UNKNOWN_PV, [PV_ONLY_ROW, PV_ONLY_ROW]),
+        (UNKNOWN_PV, [{"sid": 456, "battery_capability": "pv_without_battery"}]),
+        ([*UNKNOWN_PV, {"type": 3, "id": 100}], [PV_ONLY_ROW]),
+        ([{"type": 3, "id": 99, "station_id": 456}], [PV_ONLY_ROW]),
+        ([*UNKNOWN_PV, {"type": 12, "id": 12}], [PV_ONLY_ROW]),
+    ],
+)
+async def test_read_only_output_requires_confirmed_unique_pv_station(
+    system, tree, stations
+):
+    c, api, manager = system
+    c.device_tree = deepcopy(tree)
+    c.inverters = []
+    await c._async_check_battery_capability(stations)
+    assert not await manager._async_refresh()
+    assert manager.display_status() == "unavailable"
+    api.async_output_power_settings.assert_not_awaited()
+
+
+async def test_read_only_output_discards_old_result_after_inverter_change(system):
+    c, api, manager = system
+    c.device_tree = deepcopy(UNKNOWN_PV)
+    c.inverters = []
+    await c._async_check_battery_capability([PV_ONLY_ROW])
+
+    async def read_then_replace(station_id):
+        assert station_id == 123
+        c.device_tree[0]["id"] = 100
+        return SETTINGS
+
+    api.async_output_power_settings.side_effect = read_then_replace
+    assert not await manager._async_refresh()
+    assert not manager.read_only
+    assert manager.display_status() == "unavailable"
 
 
 @pytest.mark.parametrize("state", ["offline", "unavailable"])

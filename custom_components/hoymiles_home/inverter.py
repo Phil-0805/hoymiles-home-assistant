@@ -106,6 +106,13 @@ def standalone_hms_target(
     return standalone_hms_assessment(tree, enriched, station_id=station_id)[0]
 
 
+def _has_storage(value: Any) -> bool:
+    """Treat storage anywhere in the tree as a veto, including conflicting metadata."""
+    if isinstance(value, dict):
+        return value.get("type") == 12 or any(_has_storage(v) for v in value.values())
+    return isinstance(value, list) and any(_has_storage(v) for v in value)
+
+
 def pv_only_topology(tree: Any) -> bool:
     """Check topology only, never infer a model or authorize a control target."""
     identities = set()
@@ -135,13 +142,7 @@ def pv_only_topology(tree: Any) -> bool:
                     return False
         return True
 
-    # Conflicting storage information anywhere in the tree vetoes suppression.
-    def storage(value):
-        if isinstance(value, dict):
-            return value.get("type") == 12 or any(storage(v) for v in value.values())
-        return isinstance(value, list) and any(storage(v) for v in value)
-
-    return not storage(tree) and visit(tree) and inverters > 0
+    return not _has_storage(tree) and visit(tree) and inverters > 0
 
 
 def standalone_hms_assessment(
@@ -159,7 +160,17 @@ def standalone_output_target(tree, enriched, *, station_id):
     return target
 
 
-def _standalone_assessment(tree, enriched, *, station_id, allow_hiflow=False):
+def standalone_pv_read_target(tree, *, station_id):
+    """Validate a single inverter for a station read without assuming its model."""
+    target, _ = _standalone_assessment(
+        tree, None, station_id=station_id, topology_only=True
+    )
+    return target
+
+
+def _standalone_assessment(
+    tree, enriched, *, station_id, allow_hiflow=False, topology_only=False
+):
     inverters = []
     identities = set()
     reason = "no_inverter"
@@ -209,13 +220,6 @@ def _standalone_assessment(tree, enriched, *, station_id, allow_hiflow=False):
         reason = "unsupported_model"
         return model if supported(model) else None
 
-    def has_storage(value):
-        if isinstance(value, dict):
-            return value.get("type") == 12 or any(
-                has_storage(child) for child in value.values()
-            )
-        return isinstance(value, list) and any(has_storage(child) for child in value)
-
     def visit(nodes):
         nonlocal reason
         if not isinstance(nodes, list) or not nodes:
@@ -243,10 +247,13 @@ def _standalone_assessment(tree, enriched, *, station_id, allow_hiflow=False):
                 return False
             identities.add((kind, identity))
             if kind == 3:
-                model = model_for(node)
-                if model is None:
-                    return False
-                inverters.append({"id": identity, "model": model})
+                inverter = {"id": identity}
+                if not topology_only:
+                    model = model_for(node)
+                    if model is None:
+                        return False
+                    inverter["model"] = model
+                inverters.append(inverter)
             # Home DevicesDTO nests physical nodes in `devices`; the web
             # tree uses `children`. Both must be checked, including conflicts.
             for key in ("children", "devices"):
@@ -255,7 +262,7 @@ def _standalone_assessment(tree, enriched, *, station_id, allow_hiflow=False):
                     return False
         return True
 
-    if has_storage(tree):
+    if _has_storage(tree):
         return None, "storage_present"
     if not isinstance(tree, list):
         return None, "unsupported_tree_shape"

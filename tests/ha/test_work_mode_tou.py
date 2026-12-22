@@ -7,7 +7,6 @@ import pytest
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.battery import (
-    BatterySettingsError,
     parse_work_mode_settings,
     work_mode_command_data,
 )

@@ -406,6 +406,25 @@ async def async_setup_entry(
             ]
         )
     async_add_entities(entities)
+    if coordinator.home_features and coordinator.battery_controls:
+        output = coordinator.output_settings
+        read_only_added = False
+
+        @callback
+        def add_read_only_output():
+            nonlocal read_only_added
+            if (
+                not read_only_added
+                and output.read_only is True
+                and output.display_status() != "unavailable"
+            ):
+                read_only_added = True
+                async_add_entities([HoymilesReadOnlyOutputPowerSensor(coordinator, entry)])
+
+        add_read_only_output()
+        if not read_only_added:
+            entry.async_on_unload(coordinator.async_add_listener(add_read_only_output))
+
     if coordinator.home_features or profile == "installer":
         added_ports = set()
         added_details = set()
@@ -476,6 +495,44 @@ async def async_setup_entry(
 
         entry.async_on_unload(coordinator.async_add_listener(add_battery_sensors))
         add_battery_sensors()
+
+
+class HoymilesReadOnlyOutputPowerSensor(HoymilesEntity, SensorEntity):
+    """Display the confirmed station setting while the control target is unresolved."""
+
+    _attr_translation_key = "output_power_limit_read_only"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator)
+        self._manager = coordinator.output_settings
+        self._attr_unique_id = f"{entry.entry_id}_output_power_limit_read_only"
+        self._attr_device_info = station_device_info(entry.data[CONF_STATION_ID])
+
+    @property
+    def available(self):
+        return (
+            super().available
+            and self._manager.read_only
+            and self._manager.display_status() != "unavailable"
+        )
+
+    @property
+    def native_value(self):
+        if self.available:
+            return self._manager.output["values"]["total"]
+        return None
+
+    @property
+    def extra_state_attributes(self):
+        if not self.available:
+            return None
+        return {
+            "value_status": self._manager.display_status(),
+            "last_confirmed_at": self._manager.updated["output_power"].isoformat(),
+        }
 
 
 class HoymilesStationSensor(HoymilesEntity, SensorEntity):

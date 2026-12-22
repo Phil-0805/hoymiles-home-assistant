@@ -26,6 +26,26 @@ from .output_power import (
 )
 
 
+def settings_job_id(value):
+    """Canonicalize IDs returned by the settings endpoints."""
+    if type(value) not in (str, int):
+        return None
+    job = str(value)
+    return job if 0 < len(job) <= 256 else None
+
+
+def put_command_job_id(value):
+    """Apply the stricter ID check shared by the station PUT commands."""
+    if type(value) is int and value <= 0:
+        return None
+    job = settings_job_id(value)
+    if job is None or job != job.strip() or any(
+        ord(char) < 32 or ord(char) == 127 for char in job
+    ):
+        return None
+    return job
+
+
 def device_setting_address(target, *, allow_empty_dtu=False):
     """Validate controller/DTU fields for light/display or mobile cutoffs."""
     if (
@@ -118,17 +138,11 @@ async def async_write_hiflow_output(submit, request, unwrap, station_id, value, 
         },
         guard=guard,
     )
-    if (
-        type(job) not in (str, int)
-        or type(job) is int and job <= 0
-        or not str(job).strip()
-        or str(job) != str(job).strip()
-        or len(str(job)) > 256
-        or any(ord(char) < 32 or ord(char) == 127 for char in str(job))
-    ):
+    job = put_command_job_id(job)
+    if job is None:
         raise HoymilesSettingsError("invalid_command_id", "Output power command returned no id")
     result = await async_poll_station_setting_job(
-        request, unwrap, str(job), status_url=STATION_COMMAND_STATUS_URL
+        request, unwrap, job, status_url=STATION_COMMAND_STATUS_URL
     )
     if result["code"] != 0:
         raise HoymilesSettingsError("command_failed", "Output power command failed")
@@ -150,14 +164,7 @@ async def async_cutoff_command(
     )
     if write:
         return None
-    if isinstance(confirmed, str):
-        try:
-            confirmed = decode_json(confirmed)
-        except HoymilesConnectionError:
-            raise HoymilesSettingsError(
-                "invalid_json", "Invalid battery cutoff JSON"
-            ) from None
-    return parse_cutoffs(confirmed)
+    return parse_cutoffs(_decode_settings_data(confirmed, "battery cutoff"))
 
 
 async def async_read_output_power(submit, poll_status, station_id):
@@ -174,14 +181,18 @@ async def async_read_output_power(submit, poll_status, station_id):
         {"action": 1532 if phases else 84, "data": {"sid": station_id}},
         "Output power",
     )
-    if isinstance(result, str):
-        try:
-            result = decode_json(result)
-        except HoymilesConnectionError:
-            raise HoymilesSettingsError(
-                "invalid_json", "Invalid output power JSON"
-            ) from None
-    return parse_output_settings(result, phases)
+    return parse_output_settings(_decode_settings_data(result, "output power"), phases)
+
+
+def _decode_settings_data(data, label):
+    if not isinstance(data, str):
+        return data
+    try:
+        return decode_json(data)
+    except HoymilesConnectionError:
+        raise HoymilesSettingsError(
+            "invalid_json", f"Invalid {label} JSON"
+        ) from None
 
 
 async def async_write_output_power(
@@ -207,11 +218,12 @@ async def _async_station_command(
         payload,
         guard=guard,
     )
-    if type(job_id) not in (str, int) or not str(job_id) or len(str(job_id)) > 256:
+    job_id = settings_job_id(job_id)
+    if job_id is None:
         raise HoymilesSettingsError(
             "invalid_command_id", f"{label} command returned no id"
         )
-    result = await poll_status(str(job_id))
+    result = await poll_status(job_id)
     if type(result.get("code")) is not int or result["code"] != 0:
         raise HoymilesSettingsError(
             "command_failed", f"{label} command failed", result

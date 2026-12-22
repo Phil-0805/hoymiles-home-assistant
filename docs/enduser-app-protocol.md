@@ -271,6 +271,19 @@ The battery direction override applies when a reported flow edge supplies the
 direction. When the zero-grid power balance supplies it, the sign follows that
 balance.
 
+In [issue #90](https://github.com/Phil-0805/hoymiles-home-assistant/issues/90),
+the HiOne-16T-G4 screenshots show negative grid power during both import and
+export. PV, house load and signed battery power balance with +1791 W at import
+and −2538 W at export. The underlying Live replies are unavailable. In Standard
+mode, the ES adapter reverses an unambiguous reported grid direction when only
+the opposite grid sign balances the measured PV, load and battery power. It
+allows a difference of up to 1% of grid power, capped at 10 W, and keeps the
+flow direction when reversing the battery alone would also balance. The check
+requires all four measurements and excludes charger power and charger edges.
+The grid magnitude and battery direction are preserved. Manual direction
+corrections take precedence. The diagnostic export includes fixed grid flow
+and raw sign labels and flags for the manual and balance corrections.
+
 The ES screen also has a separate daily energy request. `PowerTab1FragmentV3Es.I1`
 uses the station-local date when available and `HttpHelper.G1` sends
 `{sid,mode:1,date}` to the station totals endpoint. Its callback displays

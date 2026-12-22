@@ -1,5 +1,27 @@
 # Issue #61: optional output-read pause candidate — 2026-11-19
 
+## Station read with unresolved inverter metadata
+
+The existing mobile phase lookup and action 84/1532 setting read use the
+station ID. A Home station can now use these reads when its station-list
+entry independently confirms PV without a battery and its device tree
+contains exactly one valid inverter. The setting is exposed through
+**Output power limit (read-only)** under the existing output-controls
+option. The editable control still requires a verified model. Both
+paths require the cloud to return the setting and valid limits.
+
+The retained value is tied to the confirmed station and tree. An explicit
+offline report pauses optional reads. If Live is unavailable, an initial
+independent read is still allowed. An actual cloud rejection pauses further
+optional reads for that same target until Live recovers. The read-only sensor
+keeps the original confirmation timestamp while displaying a retained value.
+
+This reuses the already documented [station read protocol](output-power-settings.md)
+and the existing PV-only capability retries. No manufacturer commands or
+limits were added. Confirmation on the affected station is pending.
+
+## Earlier investigation
+
 Status: prepared for v0.6.2b6 following the maintainer's release request on
 November 20. This remains a candidate fix pending the reporters' device tests.
 
