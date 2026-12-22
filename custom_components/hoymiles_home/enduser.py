@@ -115,6 +115,20 @@ def _directed(value, direction):
     return abs(value) * direction
 
 
+def _grid_balance_confirms_reverse(grid, pv, load, battery):
+    """Require the opposite grid sign to balance using the measured magnitude."""
+    if not grid or pv is None or load is None or battery is None or pv < 0 or load < 0:
+        return False
+    tolerance = min(10, abs(grid) * 0.01)
+    demand = float(load) - pv
+    # Keep the reported direction if reversing the battery alone also balances.
+    return (
+        abs(demand + battery + grid) <= tolerance
+        and abs(demand + battery - grid) > tolerance
+        and abs(demand - battery - grid) > tolerance
+    )
+
+
 def parse_live(
     payload, classification, *, reverse_battery_flow=False, reverse_grid_flow=False
 ):
@@ -153,14 +167,14 @@ def parse_live(
     if load is not None:
         result["power"]["load"] = abs(load)
     flows = payload.get("flow")
-    grid_direction = FLOW_DIRECTIONS.get(_flow_state(flows, 1))
+    grid_flow = _flow_state(flows, 1)
+    grid_direction = FLOW_DIRECTIONS.get(grid_flow)
     # Canonical grid power: import positive, export negative.
-    raw_grid = number(block.get("gp" if es else "grid"))
+    raw_grid_value = block.get("gp" if es else "grid")
+    raw_grid = number(raw_grid_value)
     if grid_direction is not None and not (es and reverse_grid_flow):
         grid_direction = -grid_direction
     grid = _directed(raw_grid, grid_direction)
-    if grid is not None:
-        result["power"]["grid"] = grid
     if es:
         battery_flow = _flow_state(flows, 2)
         raw_battery = block.get("bp")
@@ -212,9 +226,26 @@ def parse_live(
             result["_enduser_activity"] = (
                 "charging" if battery > 0 else "discharging" if battery < 0 else "idle"
             )
+        corrected_grid = (
+            not reverse_grid_flow
+            and not reverse_battery_flow
+            and _grid_balance_confirms_reverse(grid, pv, load, battery)
+            and ("sp" not in block or number(block["sp"]) == 0)
+            and _flow_state(flows, 50) == "no_edge"
+        )
+        if corrected_grid:
+            grid = -grid
+        result["_enduser_grid_direction"] = {
+            "flow": grid_flow,
+            "reported_power_sign": _power_sign(raw_grid_value, raw_grid),
+            "flow_reversed": reverse_grid_flow,
+            "corrected_from_power_balance": corrected_grid,
+        }
         soc = number(payload.get("soc"))
         if soc is not None and 0 <= soc <= 100:
             result["soc"] = soc
+    if grid is not None:
+        result["power"]["grid"] = grid
     return result
 
 
