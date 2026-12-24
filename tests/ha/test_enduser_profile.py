@@ -338,6 +338,7 @@ async def test_flow_direction_override_is_local_to_selected_station(reverse_grid
         "flow_reversed": True,
         "inferred_from_house_load": False,
         "inferred_from_pv_and_house_load": False,
+        "corrected_from_power_balance": False,
     }
     assert api._session.post.call_count == 6
 
@@ -396,6 +397,40 @@ def test_enduser_grid_balance_requires_unambiguous_complete_sample(
     live = parse_live(payload, 5, **options)
     assert live["power"].get("grid") == expected_grid
     assert live["_enduser_grid_direction"]["corrected_from_power_balance"] is corrected
+
+
+@pytest.mark.parametrize(
+    "changes,extra_edges,options,expected_grid,expected_battery",
+    [
+        ({}, [], {}, 2627, 47),
+        ({"gp": 2533}, [], {}, 2533, -47),
+        ({"gp": 2640}, [], {}, -2640, -47),
+        ({"sp": 1}, [], {}, -2627, -47),
+        ({}, [{"o": 4, "i": 50}], {}, -2627, -47),
+        ({}, [{"o": 4, "i": 2}], {}, -2627, None),
+        ({}, [], {"reverse_battery_flow": True}, -2627, 47),
+        (
+            {},
+            [],
+            {"reverse_battery_flow": True, "reverse_grid_flow": True},
+            2627,
+            47,
+        ),
+    ],
+)
+def test_enduser_import_and_charging_balance_correction(
+    changes, extra_edges, options, expected_grid, expected_battery
+):
+    payload = es(
+        es={"pp": 1273, "lp": 3853, "gp": 2627, "bp": 47, "sp": 0, **changes},
+        flow=[{"o": 10, "i": 1}, {"o": 2, "i": 10}, *extra_edges],
+    )
+    live = parse_live(payload, 5, **options)
+    assert live["power"]["grid"] == expected_grid
+    assert live["power"].get("bat") == expected_battery
+    assert live["_enduser_battery_direction"]["corrected_from_power_balance"] is (
+        not changes and not extra_edges and not options
+    )
 
 
 @pytest.mark.parametrize(
@@ -489,6 +524,7 @@ def test_enduser_battery_direction_diagnostics_preserve_power_behavior(
         "flow_reversed": False,
         "inferred_from_house_load": False,
         "inferred_from_pv_and_house_load": False,
+        "corrected_from_power_balance": False,
     }
     reversed_live = parse_live(payload, 5, reverse_battery_flow=True)
     expected_reversed_power = None if expected_power is None else -expected_power
@@ -908,6 +944,7 @@ async def test_coordinator_publishes_es_sensors_and_never_starts_home_readers(ha
             "flow_reversed": False,
             "inferred_from_house_load": False,
             "inferred_from_pv_and_house_load": False,
+            "corrected_from_power_balance": False,
         }
         assert diagnostic["battery_sleep"] == {"status": "unsupported_profile"}
         assert SECRET not in json.dumps(diagnostic)
@@ -935,6 +972,8 @@ async def enduser_energy_station(hass, freezer):
         in {
             "battery_charge_energy_today",
             "battery_discharge_energy_today",
+            "battery_charge_power",
+            "battery_discharge_power",
             "battery_power",
             "grid_power",
         }
@@ -1020,6 +1059,28 @@ async def test_issue_90_import_and_export_reach_grid_sensor(
     )
     assert entities["grid_power"].native_value == -2538
     assert entities["battery_power"].native_value == 2784
+
+    await publish(
+        es(
+            es={"pp": 1273, "lp": 3853, "gp": 2627, "bp": 47, "sp": 0},
+            flow=[{"o": 10, "i": 1}, {"o": 2, "i": 10}],
+        )
+    )
+    assert entities["grid_power"].native_value == 2627
+    assert entities["battery_power"].native_value == 47
+    assert entities["battery_charge_power"].native_value == 47
+    assert entities["battery_discharge_power"].native_value == 0
+    diagnostic = await async_get_config_entry_diagnostics(
+        hass, SimpleNamespace(runtime_data=coordinator)
+    )
+    assert diagnostic["enduser_grid_direction"]["corrected_from_power_balance"] is True
+    assert diagnostic["battery"]["activity"] == "charging"
+    assert diagnostic["battery"]["activity_source"] == "enduser_power_balance"
+    assert diagnostic["battery"]["enduser_direction"]["flow"] == "out"
+    assert (
+        diagnostic["battery"]["enduser_direction"]["corrected_from_power_balance"]
+        is True
+    )
 
 
 @pytest.mark.parametrize(

@@ -280,9 +280,19 @@ the opposite grid sign balances the measured PV, load and battery power. It
 allows a difference of up to 1% of grid power, capped at 10 W, and keeps the
 flow direction when reversing the battery alone would also balance. The check
 requires all four measurements and excludes charger power and charger edges.
-The grid magnitude and battery direction are preserved. Manual direction
-corrections take precedence. The diagnostic export includes fixed grid flow
-and raw sign labels and flags for the manual and balance corrections.
+The grid magnitude is preserved. Manual direction corrections take precedence.
+
+The [issue #90 follow-up](https://github.com/Phil-0805/hoymiles-home-assistant/issues/90#issuecomment-7992132012)
+shows an Enduser sample with a grid inflow edge and a battery outflow edge.
+The export shows the reported directions and normalized battery power, but
+lacks the grid and house load magnitudes and comes from a different sample
+than the screenshots. The earlier screenshot powers balance with 2,627 W
+of import and 47 W of charging. When house load exceeds PV and the measured
+magnitudes balance only with import and charging instead of the reported
+export and discharge, the adapter can correct both signs under the same
+conditions. The diagnostic
+export includes fixed grid and battery flow and raw sign labels, plus flags
+for manual and balance corrections.
 
 The ES screen also has a separate daily energy request. `PowerTab1FragmentV3Es.I1`
 uses the station-local date when available and `HttpHelper.G1` sends

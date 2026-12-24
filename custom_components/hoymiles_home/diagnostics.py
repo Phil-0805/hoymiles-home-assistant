@@ -270,11 +270,14 @@ async def async_get_config_entry_diagnostics(
     inferred_from_pv_and_house_load = (
         direction.get("inferred_from_pv_and_house_load") is True
     )
+    corrected_from_power_balance = direction.get("corrected_from_power_balance") is True
     enduser_activity_source = "enduser_flow"
     if inferred_from_house_load:
         enduser_activity_source = "enduser_house_load"
     elif inferred_from_pv_and_house_load:
         enduser_activity_source = "enduser_pv_and_house_load"
+    elif corrected_from_power_balance:
+        enduser_activity_source = "enduser_power_balance"
     return {
         "client_profile": (
             profile if profile in {"home", "installer", "enduser"} else "unknown"
@@ -402,6 +405,7 @@ async def async_get_config_entry_diagnostics(
                     "flow_reversed": direction.get("flow_reversed") is True,
                     "inferred_from_house_load": inferred_from_house_load,
                     "inferred_from_pv_and_house_load": inferred_from_pv_and_house_load,
+                    "corrected_from_power_balance": corrected_from_power_balance,
                 }
                 if profile == "enduser"
                 else None
