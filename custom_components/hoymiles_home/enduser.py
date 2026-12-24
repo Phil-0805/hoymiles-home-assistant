@@ -115,18 +115,27 @@ def _directed(value, direction):
     return abs(value) * direction
 
 
-def _grid_balance_confirms_reverse(grid, pv, load, battery):
-    """Require the opposite grid sign to balance using the measured magnitude."""
+def _grid_balance_corrections(grid, pv, load, battery):
+    """Return whether the grid and battery signs need correcting."""
     if not grid or pv is None or load is None or battery is None or pv < 0 or load < 0:
-        return False
+        return False, False
     tolerance = min(10, abs(grid) * 0.01)
     demand = float(load) - pv
-    # Keep the reported direction if reversing the battery alone also balances.
-    return (
-        abs(demand + battery + grid) <= tolerance
-        and abs(demand + battery - grid) > tolerance
-        and abs(demand - battery - grid) > tolerance
+    if (
+        abs(demand + battery - grid) <= tolerance
+        or abs(demand - battery - grid) <= tolerance
+    ):
+        return False, False
+    if abs(demand + battery + grid) <= tolerance:
+        return True, False
+    # Issue #90: both reported directions can disagree with import and charging.
+    reverse_both = (
+        demand > 0
+        and grid < 0
+        and battery < 0
+        and abs(demand - battery + grid) <= tolerance
     )
+    return reverse_both, reverse_both
 
 
 def parse_live(
@@ -213,12 +222,27 @@ def parse_live(
             if inferred_from_house_load or inferred_from_pv_and_house_load:
                 battery_direction = 1 if balance > 0 else -1
         battery = _directed(battery_power, battery_direction)
+        corrected_grid = corrected_battery = False
+        if (
+            not reverse_grid_flow
+            and not reverse_battery_flow
+            and ("sp" not in block or number(block["sp"]) == 0)
+            and _flow_state(flows, 50) == "no_edge"
+        ):
+            corrected_grid, corrected_battery = _grid_balance_corrections(
+                grid, pv, load, battery
+            )
+        if corrected_grid:
+            grid = -grid
+        if corrected_battery:
+            battery = -battery
         result["_enduser_battery_direction"] = {
             "flow": battery_flow,
             "reported_power_sign": _power_sign(raw_battery, battery_power),
             "flow_reversed": reverse_battery_flow,
             "inferred_from_house_load": inferred_from_house_load,
             "inferred_from_pv_and_house_load": inferred_from_pv_and_house_load,
+            "corrected_from_power_balance": corrected_battery,
         }
         if battery is not None:
             # Canonical battery power: charge positive, discharge negative.
@@ -226,15 +250,6 @@ def parse_live(
             result["_enduser_activity"] = (
                 "charging" if battery > 0 else "discharging" if battery < 0 else "idle"
             )
-        corrected_grid = (
-            not reverse_grid_flow
-            and not reverse_battery_flow
-            and _grid_balance_confirms_reverse(grid, pv, load, battery)
-            and ("sp" not in block or number(block["sp"]) == 0)
-            and _flow_state(flows, 50) == "no_edge"
-        )
-        if corrected_grid:
-            grid = -grid
         result["_enduser_grid_direction"] = {
             "flow": grid_flow,
             "reported_power_sign": _power_sign(raw_grid_value, raw_grid),
