@@ -158,9 +158,9 @@
     "step": {
       "enduser": {
         "title": "Plant options",
-        "description": "Choose your plant’s timezone for daily energy boundaries. Optional history sensors publish sampled values. To reduce database rows, exclude their original sensors in Recorder and use history sensors for historical charts. Originals remain responsive; recording both does not save rows. Existing statistics are not transferred.",
+        "description": "Compare the power directions with S-Miles Enduser or a grid meter before changing the correction.",
         "data_description": {
-          "enduser_flow_direction": "Choose the correction by comparing with the app or a grid meter. It applies to new readings for this plant.",
+          "enduser_flow_direction": "Applies to new readings for this plant.",
           "history_interval": "Choose how often the optional history sensors publish a sample.",
           "station_timezone": "Use the plant’s timezone for daily energy totals."
         },
@@ -172,22 +172,22 @@
       },
       "init": {
         "title": "Station settings",
-        "description": "Compare the PV power sensor attributes pv and pv2 with the S-Miles Home app. Select another source only after confirming the match. Automatic preserves the existing behavior: pv2 when available, otherwise pv; zero is a valid value. This changes only the display in HA. Battery temperatures are read automatically at most every five minutes. Additional inverter telemetry is optional. Select the actual station timezone for daily boundaries and charts. Battery commands are disabled by default, including after an upgrade. Enable battery controls only if Home Assistant should change the mode, reserve SOC and separate charge/discharge cutoffs. Cutoffs and output power add reads every 30 minutes. Output power is bounded by the freshly reported maximum; the new control still needs device testing. Avoid simultaneous changes in the S-Miles Home app. Device controls additionally read heating and display settings every 30 minutes and are separately disabled by default. The heating switch permits automatic heating; it does not force the heater to run. Available lighting functions depend on the device. Optional history sensors publish sampled values. To reduce database rows, exclude their original sensors in Recorder and use history sensors for historical charts. Originals remain responsive; recording both does not save rows. Existing statistics are not transferred. A separate wake/sleep permission creates two buttons for exactly one identified AC battery controller. According to the app, sleep stops power input and output, including off-grid supply. Only cloud command completion is confirmed, not a continuously measured sleep state. No additional periodic requests.",
+        "description": "Available options depend on the account type and equipment.",
         "data_description": {
-          "sleep_controls": "Enable the wake and sleep buttons for a supported AC battery controller.",
-          "device_controls": "Allow changes to heating permission, indicator light, and display settings.",
-          "battery_controls": "Allow supported battery and output-power settings to be changed.",
-          "pv_power_source": "Automatic uses pv2 when supplied, then falls back to pv.",
-          "inverter_details": "Read optional inverter temperature, grid frequency, and AC voltage.",
+          "sleep_controls": "Available when exactly one supported AC battery controller is detected. Sleep stops energy input and output, including off-grid supply. Home Assistant reports the cloud command result.",
+          "device_controls": "Allow changes to automatic heating permission, indicator light, and display where supported.",
+          "battery_controls": "Allow changes to battery mode, reserve SOC, charge and discharge cutoffs, and supported output power. Change settings in one app at a time.",
+          "pv_power_source": "Automatic uses pv2 when supplied and falls back to pv. Compare both sensor attributes with the app before choosing a field.",
+          "inverter_details": "Read inverter temperature, grid frequency, and AC voltage where available.",
           "history_interval": "Choose how often the optional history sensors publish a sample.",
           "station_timezone": "Use the plant’s timezone for daily energy totals and chart requests."
         },
         "data": {
           "sleep_controls": "Allow AC battery wake and sleep commands (beta)",
-          "device_controls": "Allow device controls (heating, light and display; beta)",
+          "device_controls": "Allow device controls (heating, light and display)",
           "battery_controls": "Allow controls (battery mode, SOC and output power)",
           "pv_power_source": "PV power source",
-          "inverter_details": "Additional inverter telemetry (beta)",
+          "inverter_details": "Additional inverter telemetry",
           "history_interval": "History sampling",
           "station_timezone": "Station timezone"
         }
@@ -200,7 +200,7 @@
     "client_profile": {"options": {"home": "S-Miles Home", "installer": "S-Miles Installer (experimental, read only)", "enduser": "S-Miles Enduser (experimental, read only)"}},
     "pv_power_source": {
       "options": {
-        "auto": "Automatic (existing behavior)",
+        "auto": "Automatic",
         "pv": "Cloud field pv",
         "pv2": "Cloud field pv2"
       }

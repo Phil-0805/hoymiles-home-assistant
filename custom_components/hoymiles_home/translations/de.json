@@ -158,9 +158,9 @@
     "step": {
       "enduser": {
         "title": "Anlagenoptionen",
-        "description": "Wähle die Zeitzone deiner Anlage für die Tagesgrenzen der Energiewerte. Optionale Historien-Sensoren behalten nur Stichproben. Zur Datenbankentlastung die zugehörigen Originalsensoren gezielt im Recorder ausschließen und für Verlaufsgrafiken die Historien-Sensoren verwenden. Die Originale bleiben schnell; beide aufzuzeichnen spart keine Einträge. Bestehende Statistik wird nicht übertragen.",
+        "description": "Vergleiche die Leistungsrichtungen mit S-Miles Enduser oder einem Netzzähler, bevor du die Korrektur änderst.",
         "data_description": {
-          "enduser_flow_direction": "Wähle die Korrektur anhand des Vergleichs mit der App oder einem Netzzähler. Sie gilt für neue Messwerte dieser Anlage.",
+          "enduser_flow_direction": "Gilt für neue Messwerte dieser Anlage.",
           "history_interval": "Lege fest, wie oft die optionalen Historiensensoren einen Messwert veröffentlichen.",
           "station_timezone": "Verwende für die Tagesenergiewerte die Zeitzone der Anlage."
         },
@@ -172,22 +172,22 @@
       },
       "init": {
         "title": "Anlageneinstellungen",
-        "description": "Vergleiche die Attribute pv und pv2 des Sensors PV-Leistung mit der S-Miles-Home-App. Wähle eine andere Quelle nur, wenn der Vergleich das bestätigt. Automatisch behält das bisherige Verhalten bei: pv2, falls verfügbar, sonst pv; auch 0 ist ein gültiger Wert. Die Auswahl ändert nur die Anzeige in HA. Batterietemperaturen werden automatisch höchstens alle fünf Minuten gelesen. Zusätzliche Wechselrichterwerte sind optional. Wähle die tatsächliche Zeitzone der Anlage für Tagesgrenzen und Diagramme. Batteriebefehle sind standardmäßig gesperrt, auch nach einem Update. Aktiviere die Batteriesteuerung nur, wenn Home Assistant Modus, Reserve-SOC und die separaten Lade-/Entladeschlussstufen ändern darf. Schlussstufen und Ausgangsleistung werden zusätzlich alle 30 Minuten gelesen. Die Ausgangsleistung ist auf den frisch gemeldeten Höchstwert begrenzt; die neue Steuerung benötigt noch einen Gerätetest. Gleichzeitige Änderungen in der S-Miles-Home-App vermeiden. Gerätesteuerung liest zusätzlich Heizungs- und Displayeinstellungen alle 30 Minuten. Sie ist separat standardmäßig gesperrt. Der Heizungsschalter erlaubt das automatische Heizen; er erzwingt keinen laufenden Heizbetrieb. Je nach Gerät sind nicht alle Lichtfunktionen verfügbar. Optionale Historien-Sensoren behalten nur Stichproben. Zur Datenbankentlastung die zugehörigen Originalsensoren gezielt im Recorder ausschließen und für Verlaufsgrafiken die Historien-Sensoren verwenden. Die Originale bleiben schnell; beide aufzuzeichnen spart keine Einträge. Bestehende Statistik wird nicht übertragen. Die separate Freigabe für Aufwecken/Ruhezustand erstellt zwei Buttons für genau einen erkannten AC-Batteriecontroller. Ruhezustand stoppt laut App Energieeingang und -ausgang, einschließlich Inselversorgung. Bestätigt wird nur der Cloud-Befehlsstatus, kein dauerhaft gemessener Ruhezustand. Keine zusätzlichen regelmäßigen Abrufe.",
+        "description": "Die verfügbaren Optionen hängen vom Kontotyp und von der Anlage ab.",
         "data_description": {
-          "sleep_controls": "Aktiviere die Aufweck- und Schlaftasten für einen unterstützten AC-Batteriecontroller.",
-          "device_controls": "Erlaube Änderungen an Heizungsfreigabe, Licht und Display.",
-          "battery_controls": "Erlaube Änderungen an unterstützten Batterie- und Ausgangsleistungseinstellungen.",
-          "pv_power_source": "Automatisch verwendet pv2, sofern vorhanden, sonst pv.",
-          "inverter_details": "Lies optional Wechselrichtertemperatur, Netzfrequenz und AC-Spannung.",
+          "sleep_controls": "Verfügbar bei genau einem erkannten, unterstützten AC-Batteriecontroller. Der Ruhezustand stoppt Energieeingang und -ausgang einschließlich Inselversorgung. Home Assistant meldet das Ergebnis des Cloud-Befehls.",
+          "device_controls": "Erlaube Änderungen an der Freigabe für automatisches Heizen sowie an Licht und Display, soweit unterstützt.",
+          "battery_controls": "Erlaube Änderungen an Batteriemodus, Reserve-SOC, Lade- und Entladeschlussstufen sowie unterstützter Ausgangsleistung. Ändere Einstellungen jeweils nur in einer App.",
+          "pv_power_source": "Automatisch verwendet pv2, sofern vorhanden, sonst pv. Vergleiche beide Sensorattribute mit der App, bevor du ein Feld auswählst.",
+          "inverter_details": "Lies Wechselrichtertemperatur, Netzfrequenz und AC-Spannung, soweit verfügbar.",
           "history_interval": "Lege fest, wie oft die optionalen Historiensensoren einen Messwert veröffentlichen.",
           "station_timezone": "Verwende die Zeitzone der Anlage für Tagesenergiewerte und Diagrammabrufe."
         },
         "data": {
           "sleep_controls": "Aufwecken und Ruhezustand der AC-Batterie erlauben (Beta)",
-          "device_controls": "Gerätesteuerung freigeben (Heizung, Licht und Display; Beta)",
+          "device_controls": "Gerätesteuerung freigeben (Heizung, Licht und Display)",
           "battery_controls": "Steuerung freigeben (Batteriemodus, SOC und Ausgangsleistung)",
           "pv_power_source": "Quelle der PV-Leistung",
-          "inverter_details": "Zusätzliche Wechselrichter-Messwerte (Beta)",
+          "inverter_details": "Zusätzliche Wechselrichter-Messwerte",
           "history_interval": "Historien-Abtastung",
           "station_timezone": "Zeitzone der Anlage"
         }
@@ -200,7 +200,7 @@
     "client_profile": {"options": {"home": "S-Miles Home", "installer": "S-Miles Installer (experimentell, nur Lesen)", "enduser": "S-Miles Enduser (experimentell, nur Lesen)"}},
     "pv_power_source": {
       "options": {
-        "auto": "Automatisch (bisheriges Verhalten)",
+        "auto": "Automatisch",
         "pv": "Cloud-Feld pv",
         "pv2": "Cloud-Feld pv2"
       }

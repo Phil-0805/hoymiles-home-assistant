@@ -1,9 +1,10 @@
-# Battery heating, light and display (v0.5.2b2 beta)
+# Battery heating, light and display
 
-These controls are included in v0.5.2b2. Tests use synthetic responses; actual device confirmation
-is still needed before claiming support for a particular firmware/model.
+These controls were introduced in v0.5.2b2. The maintainer and a tester
+confirmed light and display operation on their installations. Available
+settings depend on the controller and firmware.
 
-Enable **Allow device controls (heating, light and display; beta)** in the
+Enable **Allow device controls (heating, light and display)** in the
 integration options. This permission is separate from battery mode/SOC controls,
 defaults to off and adds no requests while off. Enabling it creates:
 
@@ -96,14 +97,13 @@ and the base APK SHA-256 was
 `6724ffd097494bbef8e38b9dfaa7578e1dfac48bfbcd5a94e56e69dae76c0a2d`.
 [APKPure mirror](https://apkpure.net/s-miles-balcony/com.hm.balcony/download)
 
-## Beta device check
+## Device check
 
-After installing v0.5.2b2 and restarting Home Assistant, enable the new
-option and compare the controls with the app. Change one setting at a time,
+Enable the option and compare the controls with the app. Change one setting at a time,
 confirm it in the app, refresh HA, and restore the previous value. Check both
 light and display delays in seconds. Heating may stay physically inactive after
 permission is enabled because the device decides when warming is needed.
-Record beta/HA version, model, firmware and observed behaviour when reporting
+Record integration and Home Assistant versions, model, firmware and observed behaviour when reporting
 results; omit credentials, controller addresses and unredacted screenshots.
 
 ## Development for b4: unavailable settings

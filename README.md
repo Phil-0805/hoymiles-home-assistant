@@ -15,19 +15,12 @@ installation and supported battery settings through the Hoymiles cloud.
 No Node-RED or MQTT broker is required. This is a community integration,
 unaffiliated with Hoymiles, and officially listed in the HACS default catalog.
 
-**v0.6.1** improves Home login and startup recovery, standalone HMS detection,
-chart availability and retained output settings. It also includes explicitly
-selected, experimental read-only Installer and Enduser profiles. Existing
-installations can update without starting over.
+**v0.6.2** adds active battery heating status, six-input HMT monitoring,
+optional history sampling and a percentage output limit for supported HiFlow 800
+stations. Enduser stations gain more reliable battery direction and Live
+availability during scheduled waits.
 
-[What changed in v0.6.1](docs/release-0.6.1.md) · [Upgrade notes](#updating-to-061)
-
-**Beta v0.6.2b11** adds a per-plant Enduser option for setups that report the
-battery direction reversed during both charging and discharging. Daily battery
-totals stay visible during gaps in direction data. The beta series also includes
-six-input HMT monitoring, optional history sampling, and the opt-in AC battery
-wake and sleep buttons.
-Stable stays **v0.6.1**. [Beta notes and test steps](docs/release-0.6.2b11.md).
+[What changed in v0.6.2](docs/release-0.6.2.md) · [Upgrade notes](#updating-to-062)
 
 [Installation](#installation) · [Features](#features) · [Controls](#controls) ·
 [Beta testing](#testing-beta-versions) · [Troubleshooting](#troubleshooting)
@@ -52,7 +45,7 @@ recreating an existing integration or its entities.
 **S-Miles Home, S-Miles Installer and S-Miles Enduser are different apps.**
 Choose the matching profile; owning the plant does not determine the API family.
 
-| Profile | Scope in v0.6.1 |
+| Profile | Scope in v0.6.2 |
 | --- | --- |
 | Home | The features and optional controls below, where supplied by the installation |
 | Installer — experimental, read only | Station live readings, energy totals and basic device identity/model; no Home controls, module charts or inverter detail telemetry |
@@ -60,8 +53,8 @@ Choose the matching profile; owning the plant does not determine the API family.
 
 Installer account access and Enduser setup have been reported working. Full
 measurement coverage is not established for every installation. Several fields
-on the reported HIS-6L-G3 Enduser installation remain unavailable and are under
-investigation; they are not treated as confirmed zero values. See the
+on the reported HIS-6L-G3 Enduser installation may still be unavailable. The
+latest report of intermittent dropouts is under investigation. See the
 [Installer](docs/installer-app-protocol.md) and [Enduser](docs/enduser-app-protocol.md)
 protocol scope and limits.
 
@@ -76,8 +69,8 @@ Availability depends on the device, firmware and cloud response.
 | PV modules | Power, voltage and current from five-minute charts; selectable PV source |
 | Battery | Mode, reserve SOC and read-only status diagnostics |
 | Battery controls | Automatic temperature readings and separate charge/discharge cutoff settings |
-| Device settings | Automatic-heating permission, LED colour/brightness, display brightness and separate off delays |
-| Output power | Watt control when the cloud reports complete settings, limits and phase information; device validation remains open |
+| Device settings | Active heating status, automatic-heating permission, LED colour/brightness, display brightness and separate off delays |
+| Output power | Watt control with complete cloud settings, percentage control for supported HiFlow 800 stations and read-only display for a confirmed single-inverter PV station with an unresolved model |
 | Diagnostics | Login/connection error stages and reasons, plus attempted recovery when the mobile API supplies no live-server address |
 
 Live polling follows Hoymiles' requested interval, with a minimum of three seconds;
@@ -95,27 +88,28 @@ Under **Settings → Devices & services → Hoymiles S-Miles Home → Configure*
 
 | Option | Effect |
 | --- | --- |
-| **Allow battery controls** | Battery mode, reserve SOC, separate charge/discharge cutoffs and supported output-power settings |
-| **Allow device controls** | Heating permission, LED and display settings |
-| **Allow AC battery wake and sleep commands (beta)** | From v0.6.2b7: two separate buttons for exactly one identified AC battery controller; Home profile |
-| **Additional inverter telemetry (beta)** | Optional inverter temperature, frequency and AC voltage where available |
+| **Allow controls (battery mode, SOC and output power)** | Battery mode, reserve SOC, separate charge/discharge cutoffs and supported output-power settings |
+| **Allow device controls (heating, light and display)** | Heating permission, LED and display settings |
+| **Allow AC battery wake and sleep commands (beta)** | Two separate buttons for exactly one identified AC battery controller; Home profile |
+| **Additional inverter telemetry** | Optional inverter temperature, frequency and AC voltage where available |
 | **PV power source** | Automatic uses `pv2` when supplied and falls back to `pv`. Choose either cloud field explicitly only after comparing it with the app. A reported zero is a valid measurement. Available on Home and Installer. |
 | **Station timezone** | Sets the local day boundary for daily energy and the dates used for chart requests. Defaults to the Home Assistant timezone. Choose the plant's local timezone if it differs. |
-| **History sampling (beta)** | Defaults to Off. Select 10, 15, 30 or 60 seconds for the optional history sensors. See the [Recorder setup guide](docs/history-sampling-usage.md). |
+| **History sampling** | Defaults to Off. Select 10, 15, 30 or 60 seconds for the optional history sensors. See the [Recorder setup guide](docs/history-sampling-usage.md). |
 
 Write controls are disabled by default. Changes read current settings first,
 preserve related values and verify the result by readback. Check the app after
 a change and avoid simultaneous app/HA edits.
 
 The separately enabled [sleep/wake buttons](docs/battery-sleep-wake.md)
-(from beta v0.6.2b7) freshly validate the controller before sending one command
+freshly validate the controller before sending one command
 and confirming its cloud job status. They do not measure an ongoing sleep state.
 The app warns that sleep stops energy input/output and can interrupt off-grid supply.
 
 - **Reserve SOC and discharge cutoff are separate settings.** See
   [battery cutoff details](docs/battery-charge-limit.md).
 - **Heating permission** allows automatic heating; it does not force heating or
-  report heater activity. Named light effects are not exposed. See
+  report heater activity. The separate **Battery heating active** sensor shows
+  the heating state reported by the station. See
   [device settings](docs/device-settings.md).
 - **Output power** requires explicit cloud limits. An unavailable control does
   not establish a device fault. This control does not raise the separately
@@ -138,9 +132,9 @@ otherwise the name remains generic. Missing values remain unavailable. Battery
 entities only provide useful data when the installation has supported storage.
 Daily calculated energy can have gaps during outages and is not a billing meter.
 
-## Updating to 0.6.1
+## Updating to 0.6.2
 
-Install **v0.6.1** and restart Home Assistant Core. Keep existing config entries,
+Install **v0.6.2** and restart Home Assistant Core. Keep existing config entries,
 entity identities and control permissions. Beta testers can move directly to
 Stable and disable prereleases if desired.
 
@@ -201,8 +195,8 @@ Check the installed integration version, HA version and device/firmware model.
 For login or connection failures, open **Settings → System → Logs →
 Home Assistant Core** and look for `hoymiles_home.cloud_logging`.
 Diagnostics identify `stage`, `reason` and, where relevant, numeric status codes.
-From v0.6.2b10, use debug logging for individual live request details.
-See [release and troubleshooting notes](docs/release-0.6.1.md).
+Use debug logging for individual Live request details.
+See [release and troubleshooting notes](docs/release-0.6.2.md).
 A missing live-server address and a failed login can have different causes.
 If readings stop, compare with the official app. Stale values in both may indicate
 a shared device/cloud issue; this alone does not establish its cause.
@@ -214,7 +208,7 @@ login alone does not establish access through the Home API. Incomplete cloud
 fields can leave individual entities unavailable without a request error.
 Include the affected entity names and privacy-checked diagnostics when reporting
 that case; missing measurements and unsupported features must not be guessed.
-See [login evidence and limits](docs/login-routing-0.6.1.md).
+See [the Home sign-in change and troubleshooting notes](docs/release-0.6.2b2.md).
 
 Download diagnostics for the affected integration under **Devices & services**.
 Report the version, affected setting and matching app observation in an
@@ -290,12 +284,11 @@ audited.
 [MIT license](LICENSE) · [Release notes](https://github.com/Phil-0805/hoymiles-home-assistant/releases) ·
 [Device test plan](docs/testing-0.5.0.de.md) · [Architecture and decisions](docs/architecture.md) · [MQTT investigation for v0.7.0](docs/roadmap-0.7.md)
 
-## Optional history sampling in v0.6.2 beta
+## Optional history sampling
 
 Optional history sampling for fast-changing sensors is tracked in
 [issue #51](https://github.com/Phil-0805/hoymiles-home-assistant/issues/51).
-Beta b3 preserves responsive live readings and adds optional
-sampled history copies. Recorder exclusions are required to reduce writes;
-see the [setup and test guide](docs/history-sampling-usage.md). It is not
-included in v0.6.1 or b2. MQTT research remains
-planned separately for [v0.7.0](docs/roadmap-0.7.md).
+History sensors publish samples at the selected interval. Live sensors
+continue updating as readings arrive. To reduce database writes, exclude the
+corresponding live sensors from Recorder and use the history sensors for
+charts. See the [Recorder setup guide](docs/history-sampling-usage.md).

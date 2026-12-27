@@ -1,6 +1,6 @@
 # Optional sampled history — v0.6.2b3
 
-Beta feature for [issue #51](https://github.com/Phil-0805/hoymiles-home-assistant/issues/51).
+Introduced in v0.6.2b3 for [issue #51](https://github.com/Phil-0805/hoymiles-home-assistant/issues/51).
 
 ## English
 
@@ -86,7 +86,7 @@ statistics, and cannot extend global Recorder retention. Merge the example into
 your automation setup with the actual entity ID. The integration never configures
 or runs this deletion automatically.
 
-For a beta check, compare equivalent 24-hour row counts after Recorder exclusions
+To verify the effect, compare equivalent 24-hour row counts after Recorder exclusions
 are active, including midnight and a reload. Compare original and history daily
 energy totals and verify that live cards still react normally. Counts do not
 measure database bytes or physical disk writes.
@@ -139,7 +139,7 @@ wird von der Integration weder angelegt noch ausgeführt. Statistik vorher prüf
 kompilierte Statistik wird damit nicht gezielt gelöscht. Bei täglichem Lauf bleiben
 ungefähr zwei bis drei Tage Details erhalten; globale Aufbewahrung kann kürzer sein.
 
-Im Betatest bitte vergleichbare 24-Stunden-Zeiträume prüfen: Einträge nach aktivem
+Vergleiche zur Kontrolle gleichartige 24-Stunden-Zeiträume: Einträge nach aktivem
 Recorder-Ausschluss, weiterhin schnelle Live-Karten, Tageswechsel, Reload und
 Tagesenergie beider Varianten. Dafür reichen aggregierte Ergebnisse; keine
 Datenbank, Zugangsdaten oder privaten Gerätekennungen veröffentlichen.
