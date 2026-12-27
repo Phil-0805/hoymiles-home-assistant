@@ -20,26 +20,37 @@ def _remove_owned_entities(hass, entry, obsolete):
 @callback
 def async_remove_obsolete_charge_limit_entities(hass, entry):
     """Remove only this entry's incorrect b2 number and matching sensor."""
-    _remove_owned_entities(hass, entry, {
-        ("number", f"{entry.entry_id}_battery_charge_limit_soc_control"),
-        ("sensor", f"{entry.entry_id}_battery_charge_limit_soc"),
-    })
+    _remove_owned_entities(
+        hass,
+        entry,
+        {
+            ("number", f"{entry.entry_id}_battery_charge_limit_soc_control"),
+            ("sensor", f"{entry.entry_id}_battery_charge_limit_soc"),
+        },
+    )
 
 
 @callback
 def async_remove_obsolete_max_power_sensor(hass, entry):
     """Retire only this config entry's raw maximum-power diagnostic sensor."""
-    _remove_owned_entities(hass, entry, {("sensor", f"{entry.entry_id}_battery_max_power")})
+    _remove_owned_entities(
+        hass, entry, {("sensor", f"{entry.entry_id}_battery_max_power")}
+    )
 
 
 @callback
 def async_remove_last_inverter_temperature_sensors(hass, entry):
     """Retire only canonical b9 last-temperature IDs owned by this entry."""
     registry = er.async_get(hass)
-    pattern = re.compile(rf"{re.escape(entry.entry_id)}_[1-9][0-9]*_inverter_last_temperature")
+    pattern = re.compile(
+        rf"{re.escape(entry.entry_id)}_[1-9][0-9]*_inverter_last_temperature"
+    )
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if (entity.platform == DOMAIN and entity.domain == "sensor"
-                and pattern.fullmatch(entity.unique_id)):
+        if (
+            entity.platform == DOMAIN
+            and entity.domain == "sensor"
+            and pattern.fullmatch(entity.unique_id)
+        ):
             registry.async_remove(entity.entity_id)
 
 
@@ -49,13 +60,17 @@ def _owned_device(device, entry_id):
     if type(device) is not dr.DeviceEntry:
         return False
     owner = getattr(device, "config_entry_id", None)
-    return owner == entry_id if owner is not None else device.config_entries == {entry_id}
+    return (
+        owner == entry_id if owner is not None else device.config_entries == {entry_id}
+    )
 
 
 def _all_devices(registry):
     # New HA exposes a collection; older versions expose a mapping of IDs.
-    return [registry.async_get(item) if isinstance(item, str) else item
-            for item in registry.devices]
+    return [
+        registry.async_get(item) if isinstance(item, str) else item
+        for item in registry.devices
+    ]
 
 
 @callback
@@ -65,11 +80,15 @@ def async_migrate_battery_temperatures(hass, entry):
     station_id = entry.data[CONF_STATION_ID]
     pattern = re.compile(rf"battery_{re.escape(str(station_id))}_[0-9A-F]{{12,24}}")
     old = {
-        device.id: device for device in dr.async_entries_for_config_entry(devices, entry.entry_id)
+        device.id: device
+        for device in dr.async_entries_for_config_entry(devices, entry.entry_id)
         if _owned_device(device, entry.entry_id)
         and not device.connections
         and len(device.identifiers) == 1
-        and any(domain == DOMAIN and pattern.fullmatch(identifier) for domain, identifier in device.identifiers)
+        and any(
+            domain == DOMAIN and pattern.fullmatch(identifier)
+            for domain, identifier in device.identifiers
+        )
     }
     if not old:
         return
@@ -79,17 +98,24 @@ def async_migrate_battery_temperatures(hass, entry):
     else:
         target = devices.async_get_device(identifiers={identifier})
     for entity in er.async_entries_for_config_entry(entities, entry.entry_id):
-        if entity.device_id not in old or entity.platform != DOMAIN or entity.domain != "sensor":
+        if (
+            entity.device_id not in old
+            or entity.platform != DOMAIN
+            or entity.domain != "sensor"
+        ):
             continue
         device = old[entity.device_id]
-        serial = next(iter(device.identifiers))[1].removeprefix(f"battery_{station_id}_")
+        serial = next(iter(device.identifiers))[1].removeprefix(
+            f"battery_{station_id}_"
+        )
         if entity.unique_id != f"{entry.entry_id}_battery_{serial}_temperature":
             continue
         if target is None:
             target = devices.async_get_or_create(
                 config_entry_id=entry.entry_id,
                 identifiers={(DOMAIN, f"station_{station_id}")},
-                manufacturer="Hoymiles", name=f"S-Miles Home {station_id}",
+                manufacturer="Hoymiles",
+                name=f"S-Miles Home {station_id}",
                 model="S-Miles Home station",
             )
         entities.async_update_entity(entity.entity_id, device_id=target.id)
@@ -99,11 +125,18 @@ def async_migrate_battery_temperatures(hass, entry):
     for _ in range(len(old)):
         removed = []
         for device_id in old:
-            if er.async_entries_for_device(entities, device_id, include_disabled_entities=True):
+            if er.async_entries_for_device(
+                entities, device_id, include_disabled_entities=True
+            ):
                 continue
-            if any(device.via_device_id == device_id for device in _all_devices(devices)):
+            if any(
+                device.via_device_id == device_id for device in _all_devices(devices)
+            ):
                 continue
-            if any(child.parent_device_id == device_id for child in getattr(devices, "child_devices", ())):
+            if any(
+                child.parent_device_id == device_id
+                for child in getattr(devices, "child_devices", ())
+            ):
                 continue
             devices.async_remove_device(device_id)
             removed.append(device_id)

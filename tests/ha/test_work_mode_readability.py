@@ -5,10 +5,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.battery import (
-    BatterySettingsError, parse_work_mode_settings, work_mode_command_data, writable_modes,
+    BatterySettingsError,
+    parse_work_mode_settings,
+    work_mode_command_data,
+    writable_modes,
 )
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.errors import HoymilesConnectionError
@@ -17,12 +21,20 @@ from custom_components.hoymiles_home.select import HoymilesBatteryModeSelect
 from test_work_mode_tou import snapshot, WEEK
 
 
-@pytest.mark.parametrize("tou", [None, {}, {"mode": 2},
-    {"mode": 2, "k_2": {"id": -1, "week": WEEK}},
-    {"mode": 2, "k_2": {"id": "1", "week": WEEK}},
-    {"mode": 2, "k_2": {"id": 1, "week": []}},
-    {"mode": 3}, {"mode": 4}, {"mode": 5},
-])
+@pytest.mark.parametrize(
+    "tou",
+    [
+        None,
+        {},
+        {"mode": 2},
+        {"mode": 2, "k_2": {"id": -1, "week": WEEK}},
+        {"mode": 2, "k_2": {"id": "1", "week": WEEK}},
+        {"mode": 2, "k_2": {"id": 1, "week": []}},
+        {"mode": 3},
+        {"mode": 4},
+        {"mode": 5},
+    ],
+)
 def test_known_tou_mode_survives_missing_unusable_or_unsupported_plan(tou):
     raw = snapshot(3)
     raw["data"]["k_3"] = tou
@@ -59,7 +71,9 @@ def test_readable_mode_still_requires_successful_normalized_command(code):
 
 
 async def test_known_mode_without_any_safe_target_remains_read_only():
-    parsed = parse_work_mode_settings({"code": 0, "data": {"mode": 3, "k_3": {"mode": 2}}})
+    parsed = parse_work_mode_settings(
+        {"code": 0, "data": {"mode": 3, "k_3": {"mode": 2}}}
+    )
     assert parsed["readable"] is True and parsed["mode"] == 8
     assert parsed["writable"] is False and writable_modes(parsed) == []
 
@@ -101,18 +115,53 @@ async def test_select_displays_tou_and_only_allows_verified_target(hass):
     api.async_battery_settings.side_effect = [fresh, confirmed]
     await coordinator.async_set_battery_mode(1)
     assert api.async_write_battery_settings.await_args.args[1:3] == (
-        1, {"reserve_soc": 25, "soc_l": 25, "soc_h": 95})
+        1,
+        {"reserve_soc": 25, "soc_l": 25, "soc_h": 95},
+    )
     api.async_write_battery_settings.assert_awaited_once()
     await coordinator.async_shutdown()
+
+
+async def test_mode_control_distinguishes_invalid_option_from_cloud_failure(hass):
+    api = AsyncMock()
+    coordinator = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True)
+    entry = SimpleNamespace(entry_id="entry", data={"station_id": 123})
+    selector = HoymilesBatteryModeSelect(coordinator, entry)
+    reserve = HoymilesBatteryReserveSocNumber(coordinator, entry)
+    try:
+        assert selector.current_option is None
+        assert reserve.native_value is None
+        coordinator.battery_settings = parse_work_mode_settings(snapshot())
+        assert reserve.native_value == 12
+        with pytest.raises(ServiceValidationError) as invalid:
+            await selector.async_select_option("not a mode")
+        assert invalid.value.translation_key == "battery_mode_unavailable"
+        api.async_battery_settings.assert_not_awaited()
+        api.async_battery_settings.side_effect = HoymilesConnectionError(
+            "synthetic preflight error"
+        )
+        with pytest.raises(HomeAssistantError) as failure:
+            await selector.async_select_option("Time of Use")
+        assert type(failure.value) is HomeAssistantError
+        assert failure.value.translation_key == "battery_setting_write_failed"
+        api.async_write_battery_settings.assert_not_awaited()
+    finally:
+        await coordinator.async_shutdown()
 
 
 async def test_fresh_read_losing_safe_soc_target_blocks_switch(hass):
     api = AsyncMock()
     coordinator = HoymilesHomeCoordinator(hass, api, 123, battery_controls=True)
     coordinator.battery_settings = parse_work_mode_settings(snapshot(3, {"mode": 2}))
-    api.async_battery_settings.return_value = parse_work_mode_settings({"code": 0, "data": {
-        "mode": 3, "k_3": {"mode": 2},
-    }})
+    api.async_battery_settings.return_value = parse_work_mode_settings(
+        {
+            "code": 0,
+            "data": {
+                "mode": 3,
+                "k_3": {"mode": 2},
+            },
+        }
+    )
     with pytest.raises(HoymilesConnectionError):
         await coordinator.async_set_battery_mode(1)
     api.async_write_battery_settings.assert_not_awaited()

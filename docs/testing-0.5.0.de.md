@@ -7,6 +7,24 @@
 - Unter **Konfigurieren** die tatsächliche Zeitzone der Anlage einstellen.
 - Optionale Wechselrichterwerte und Batterietemperaturen bei Bedarf aktivieren. Bis zum ersten Abruf können sie unbekannt sein; diese Abfragen laufen alle fünf Minuten.
 
+## Geräteabnahme für v0.6.2b19
+
+Auf einer Testinstallation mit der zu prüfenden Version beginnen. Pro Ergebnis
+Kontoprofil, Gerätemodell, Firmware, HA-Version und Build festhalten. Pro Fall
+`bestanden`, `abweichend` oder `nicht getestet` angeben.
+
+| Aufbau | Prüfung | Erwartung |
+| --- | --- | --- |
+| Home mit unterstütztem Wechselrichter | Ausgangsleistung in App und HA vergleichen. Bei freigegebener Steuerung einen Wert innerhalb der frisch gemeldeten Grenzen setzen, rücklesen und den Ausgangswert wiederherstellen. Ein- und Mehrphasenanlage separat erfassen. | Gesamtwert und freigegebene Grenzen stimmen überein. Bei Mehrphasenanlagen bleiben die übrigen Phasenwerte erhalten. |
+| Home mit Batterie | Beide Lade- und Entladegrenzen vergleichen. Bei freigegebener Steuerung jeweils einen zulässigen Wert ändern und den Ausgangswert wiederherstellen. | Der andere Grenzwert bleibt erhalten. Bei einem unklaren Ergebnis zuerst die App aktualisieren und den Stand prüfen. |
+| Home mit Licht/Display | Aktuelle Werte vergleichen. Bei freigegebener Steuerung eine Einstellung ändern, rücklesen und wiederherstellen. | App und HA zeigen denselben Wert. Die anderen Einstellungen bleiben erhalten. |
+| Enduser | Eine natürlich auftretende Live-Wartephase beobachten und den Zeitpunkt der Rückkehr festhalten. | Live-Messwerte werden während der Lücke als unverfügbar angezeigt, Stationssummen laufen weiter und während der Lücke kommt keine geschätzte Batterieenergie hinzu. |
+| Installer oder Enduser | Anlage nach Neustart öffnen und Entitäten prüfen. | Messwerte erscheinen für unterstützte Anlagen. Steuerungen für Home-Geräte werden nicht angeboten. |
+
+Der Vergleich prüft das beobachtete Verhalten des jeweiligen Aufbaus. Das
+Rücklesen einer Leistungsgrenze bestätigt den Einstellwert. Für Aussagen über
+die physische Leistung sind separate Messungen erforderlich.
+
 ## PV und Verbrauch
 
 Bei Tageslicht die Werte in Home Assistant zeitgleich mit der S-Miles-Home-App vergleichen. Am Sensor **PV-Leistung** stehen die Attribute `pv`, `pv2` und die verwendete Quelle.

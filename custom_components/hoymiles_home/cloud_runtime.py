@@ -57,13 +57,17 @@ class AccountRuntime:
             async with self._starts:
                 remaining = self._paused_until - monotonic()
                 if remaining > 0:
-                    raise HoymilesRateLimitError("Hoymiles requests are paused", remaining)
+                    raise HoymilesRateLimitError(
+                        "Hoymiles requests are paused", remaining
+                    )
                 delay = self._next_start - monotonic()
                 if delay > 0:
                     await asyncio.sleep(delay)
                 remaining = self._paused_until - monotonic()
                 if remaining > 0:
-                    raise HoymilesRateLimitError("Hoymiles requests are paused", remaining)
+                    raise HoymilesRateLimitError(
+                        "Hoymiles requests are paused", remaining
+                    )
                 self._next_start = monotonic() + 1.0
             yield
 

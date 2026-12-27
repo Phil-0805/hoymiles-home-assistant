@@ -5,7 +5,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from custom_components.hoymiles_home.api import (
-    HoymilesAuthError, HoymilesConnectionError, HoymilesHomeClient,
+    HoymilesAuthError,
+    HoymilesConnectionError,
+    HoymilesHomeClient,
 )
 
 
@@ -21,13 +23,21 @@ def page(rows):
 
 
 async def test_only_station_ids_are_returned_not_nested_device_ids():
-    client = make_client(page([
-        {"sid": "123", "id": 999, "name": " Home ", "devices": [{"id": 888}]},
-        {"id": 456, "name": "Other"},
-        {"sid": True, "id": 777}, {"sid": 1.5}, {"sid": 0}, {"sid": "serial-123"},
-    ]))
+    client = make_client(
+        page(
+            [
+                {"sid": "123", "id": 999, "name": " Home ", "devices": [{"id": 888}]},
+                {"id": 456, "name": "Other"},
+                {"sid": True, "id": 777},
+                {"sid": 1.5},
+                {"sid": 0},
+                {"sid": "serial-123"},
+            ]
+        )
+    )
     assert await client.async_list_stations() == [
-        {"sid": 123, "name": "Home"}, {"sid": 456, "name": "Other"},
+        {"sid": 123, "name": "Home"},
+        {"sid": 456, "name": "Other"},
     ]
     args = client._json.await_args
     assert args.args == (
@@ -60,11 +70,14 @@ async def test_repeating_page_fails_without_looping():
     assert client._json.await_count == 2
 
 
-@pytest.mark.parametrize("payload", [
-    {"status": "0", "data": None},
-    {"status": "0", "data": {"devices": [{"id": 42}]}},
-    page([{"sid": False}, {"sid": "not-a-number"}]),
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"status": "0", "data": None},
+        {"status": "0", "data": {"devices": [{"id": 42}]}},
+        page([{"sid": False}, {"sid": "not-a-number"}]),
+    ],
+)
 async def test_malformed_response_is_not_mistaken_for_empty_account(payload):
     with pytest.raises(HoymilesConnectionError):
         await make_client(payload).async_list_stations()
@@ -85,4 +98,6 @@ async def test_mid_pagination_failure_never_returns_partial_list():
 
 async def test_expired_token_is_preserved_as_auth_error():
     with pytest.raises(HoymilesAuthError):
-        await make_client({"status": "1", "message": "Token expired"}).async_list_stations()
+        await make_client(
+            {"status": "1", "message": "Token expired"}
+        ).async_list_stations()

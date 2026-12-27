@@ -205,6 +205,13 @@ leave the affected nonzero directional measurement absent. An explicit zero
 remains zero without needing a direction. SOC must be finite and in 0..100.
 No Home `brs` code is copied or synthesized.
 
+A saved change to battery flow direction applies to live measurements after
+the integration reloads. If that day's battery totals were saved with a
+different direction, the calculated charge and discharge totals and their
+history copies remain unavailable until the next midnight in the station
+timezone. Household consumption continues independently. Older energy stores
+without a direction marker adopt the configured direction on their first save.
+
 The ES request uses `{sid,off_real:1}` for station totals. Only explicitly
 supplied finite, nonnegative `today_eq/month_eq/year_eq/total_eq` are exposed in
 Wh. Missing standard generation totals remain unavailable; `pv_eq` and other
@@ -213,10 +220,88 @@ installation still requires a device test.
 
 Enduser sensors are station-level monitoring only. Module entities, Home
 status-code/settings sensors and unsupported control options are omitted.
-The options page exposes only station timezone; an old stored PV2 selection
-cannot override the Enduser adapter. Existing stored control permissions cannot
-enable Home readers or writers. No periodic metadata reader is introduced;
-Live/totals intervals and shared HTTP limits remain unchanged.
+The options page exposes station timezone, flow direction and local history
+sampling. An old stored PV2 selection cannot override the Enduser adapter.
+Existing stored control permissions cannot enable Home readers or writers.
+Metadata is read on demand. Live checks honor the server delay, and station
+totals use their own interval within the shared HTTP budget.
+
+### Enduser V3.14.1 follow-up
+
+The Android V3.14.1 archive from the [APKPure download page](https://apkpure.net/s-miles-enduser/com.hm.hemaiClient1/download)
+was inspected on 2026-12-18. The XAPK manifest and base APK identify package
+`com.hm.hemaiClient1` and version code `2026111721`. The archive signature
+verified locally. Publisher authenticity has not been independently confirmed.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| XAPK | `d9d0d21bc4ba9e817d625ca7268d3f18a37adad3b5697bfde41378bbb72c26b2` |
+| Base APK | `6c619a838f822f49b0481d0c1452a72b529b73affe54d03d98d03a5478f9c3ed` |
+
+The ES Live callback reads `dly` even when `flow` is absent and schedules its
+next request on the same URI. It leaves the displayed measurements in place
+when `flow` is absent. HA keeps its three-second minimum and schedules
+these sampleless replies without an immediate URI lookup, while station totals
+continue independently. A later Live response can restore the measurements.
+
+The b19 export in [issue #67](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7868094854)
+shows `live_poll_delayed` with no live battery or SOC values. It cannot
+distinguish a sampleless reply from a longer scheduled wait after a valid reply.
+The [b20 follow-up](https://github.com/Phil-0805/hoymiles-home-assistant/issues/67#issuecomment-7893137435)
+shows recurring gaps of about 25 seconds. Synthetic tests reproduce the gap
+from both response shapes when the next Live request is due 87 seconds after
+the last measurement but b20 expires that measurement at 60 seconds. The
+screenshots do not establish which response shape the station received.
+
+During either Enduser wait, HA can show the same station's last connected sample
+until the next scheduled Live request, up to five minutes from its original
+timestamp. If the next reply also calls for a wait, the original timestamp and
+expiry still apply. Entities mark retained values with `last_confirmed_at`.
+Energy integration and power-history sampling skip retained samples. Explicit
+offline data and errors clear the retained sample. The server's polling
+deadline and independent station totals schedule are unaffected.
+
+The first sampleless reply keeps its Live URI. If sampleless replies persist
+for at least one minute, the integration resolves the URI once at the next
+server-scheduled poll. Subsequent waits still honor `dly`. A usable response
+allows recovery again in a later outage. This is HA recovery behavior. The
+export does not establish that the address was stale or how long the wait lasted.
+
+The battery direction override applies when a reported flow edge supplies the
+direction. When the zero-grid power balance supplies it, the sign follows that
+balance.
+
+In [issue #90](https://github.com/Phil-0805/hoymiles-home-assistant/issues/90),
+the HiOne-16T-G4 screenshots show negative grid power during both import and
+export. PV, house load and signed battery power balance with +1791 W at import
+and −2538 W at export. The underlying Live replies are unavailable. In Standard
+mode, the ES adapter reverses an unambiguous reported grid direction when only
+the opposite grid sign balances the measured PV, load and battery power. It
+allows a difference of up to 1% of grid power, capped at 10 W, and keeps the
+flow direction when reversing the battery alone would also balance. The check
+requires all four measurements and excludes charger power and charger edges.
+The grid magnitude is preserved. Manual direction corrections take precedence.
+
+The [issue #90 follow-up](https://github.com/Phil-0805/hoymiles-home-assistant/issues/90#issuecomment-7992132012)
+shows an Enduser sample with a grid inflow edge and a battery outflow edge.
+The export shows the reported directions and normalized battery power, but
+lacks the grid and house load magnitudes and comes from a different sample
+than the screenshots. The earlier screenshot powers balance with 2,627 W
+of import and 47 W of charging. When house load exceeds PV and the measured
+magnitudes balance only with import and charging instead of the reported
+export and discharge, the adapter can correct both signs under the same
+conditions. The diagnostic
+export includes fixed grid and battery flow and raw sign labels, plus flags
+for manual and balance corrections.
+
+The ES screen also has a separate daily energy request. `PowerTab1FragmentV3Es.I1`
+uses the station-local date when available and `HttpHelper.G1` sends
+`{sid,mode:1,date}` to the station totals endpoint. Its callback displays
+`reflux_station_data.bms_in_eq` and `bms_out_eq` using the Wh formatter.
+This identifies a candidate source for HA daily battery energy. Device
+verification needs to establish the date-boundary behavior and compare Cloud
+values to the app before an existing HA sensor changes source. The integration
+continues to calculate its daily battery energy from Live samples.
 
 Synthetic tests cover exact login/body/headers, all three supported challenge
 versions, profile session isolation and shared pause, pagination, metadata

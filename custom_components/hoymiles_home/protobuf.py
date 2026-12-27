@@ -141,7 +141,9 @@ def chart_labels(chart):
         raise ProtobufDecodeError("Oversized chart time axis", reason="oversized_axis")
     labels = [chart_time(label) for label in labels]
     if any(label is None for label in labels):
-        raise ProtobufDecodeError("Unsupported chart time axis", reason="unsupported_axis_format")
+        raise ProtobufDecodeError(
+            "Unsupported chart time axis", reason="unsupported_axis_format"
+        )
     if labels != sorted(set(labels)):
         raise ProtobufDecodeError("Unordered chart time axis", reason="unordered_axis")
     return labels
@@ -155,10 +157,15 @@ def latest_series_sample(series, labels, latest_time=None):
     if latest_time is not None:
         latest_time = chart_time(latest_time)
         if latest_time is None or latest_time == "24:00":
-            raise ProtobufDecodeError("Invalid chart cutoff time", reason="invalid_cutoff")
+            raise ProtobufDecodeError(
+                "Invalid chart cutoff time", reason="invalid_cutoff"
+            )
     for index in range(len(values) - 1, -1, -1):
-        if (labels[index] != "24:00" and isfinite(values[index])
-                and (latest_time is None or labels[index] <= latest_time)):
+        if (
+            labels[index] != "24:00"
+            and isfinite(values[index])
+            and (latest_time is None or labels[index] <= latest_time)
+        ):
             return float(values[index]), labels[index]
     return None
 
@@ -171,12 +178,16 @@ def latest_module_samples(data, *, device_id, port, latest_time=None):
     seen = set()
     for series in chart["series"]:
         key = series["type"]
-        if (key not in {"MODULE_POWER", "MODULE_V", "MODULE_I"}
-                or series["device_id"] not in (0, device_id)
-                or series["port"] not in (0, port)):
+        if (
+            key not in {"MODULE_POWER", "MODULE_V", "MODULE_I"}
+            or series["device_id"] not in (0, device_id)
+            or series["port"] not in (0, port)
+        ):
             continue
         if key in seen:
-            raise ProtobufDecodeError("Ambiguous module chart series", reason="duplicate_series")
+            raise ProtobufDecodeError(
+                "Ambiguous module chart series", reason="duplicate_series"
+            )
         seen.add(key)
         sample = latest_series_sample(series, labels, latest_time)
         if sample is not None:

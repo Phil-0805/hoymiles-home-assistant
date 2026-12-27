@@ -8,11 +8,18 @@ PLATFORMS = ["sensor", "binary_sensor", "number", "select", "button", "switch", 
 CONF_STATION_ID = "station_id"
 CONF_BATTERY_CONTROLS = "battery_controls"
 CONF_DEVICE_CONTROLS = "device_controls"
+CONF_SLEEP_CONTROLS = "sleep_controls"
 CONF_BATTERY_TEMPERATURES = "battery_temperatures"
 CONF_INVERTER_DETAILS = "inverter_details"
 CONF_STATION_TIMEZONE = "station_timezone"
 CONF_CLIENT_PROFILE = "client_profile"
+CONF_REVERSE_ENDUSER_BATTERY_FLOW = "reverse_enduser_battery_flow"
+CONF_ENDUSER_FLOW_DIRECTION = "enduser_flow_direction"
+ENDUSER_FLOW_DIRECTIONS = ("standard", "reverse_battery", "reverse_grid_and_battery")
 CLIENT_PROFILES = ("home", "installer", "enduser")
+CONF_HISTORY_INTERVAL = "history_interval"
+HISTORY_FLUSH_SIGNAL = "hoymiles_home_history_flush_{}"
+HISTORY_INTERVALS = ("off", "10", "15", "30", "60")
 INSTALLER_USER_AGENT = "smc/ad/3.14.0/159/0"
 ENDUSER_USER_AGENT = "smo/ad/3.14.0/159/0"
 
@@ -34,9 +41,12 @@ BATTERY_USER_SETTINGS_URLS = (
 BATTERY_CONFIG_URL = f"{DATA_BASE_URL}/pvm/api/0/station/setting/battery_config"
 STATION_SETTING_READ_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/read_c"
 STATION_SETTING_WRITE_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/write_c"
-STATION_SETTING_STATUS_URL = (
-    f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/setting_status_c"
-)
+STATION_COMMAND_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/put_c"
+STATION_COMMAND_STATUS_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/put_status_c"
+STATION_SETTING_STATUS_URL = f"{DATA_BASE_URL}/pvmc/api/0/station_ctl/setting_status_c"
+STATION_FEATURES_URL = f"{DATA_BASE_URL}/pvmc/api/0/station/sfl_g_c"
+STATION_FIND_URL = f"{DATA_BASE_URL}/pvmc/api/0/station/find_c"
+HIFLOW_OUTPUT_POWER_ACTION = 8
 
 LIVE_MIN_INTERVAL = timedelta(seconds=3)
 MODULE_INTERVAL = timedelta(minutes=5)

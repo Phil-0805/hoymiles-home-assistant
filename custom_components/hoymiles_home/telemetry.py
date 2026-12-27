@@ -32,6 +32,18 @@ def live_power(data: dict[str, Any]) -> dict[str, Any]:
     return power if isinstance(power, dict) else {}
 
 
+def has_live_measurements(live: dict[str, Any]) -> bool:
+    """Recognize only values exposed by the station entities."""
+    power = live.get("power")
+    return (
+        isinstance(power, dict)
+        and any(
+            number(power.get(key)) is not None
+            for key in ("pv", "pv2", "load", "grid", "bat")
+        )
+    ) or any(number(live.get(key)) is not None for key in ("soc", *STATUS_FIELDS))
+
+
 def pv_power_details(data: dict[str, Any]) -> dict[str, Any]:
     """Select one field, retaining the established default and valid zeros.
 
@@ -46,8 +58,7 @@ def pv_power_details(data: dict[str, Any]) -> dict[str, Any]:
     source = selection
     if selection == "auto":
         source = "pv2" if values["pv2"] is not None else "pv"
-    return {"selection": selection, "source": source,
-            "value": values[source], **values}
+    return {"selection": selection, "source": source, "value": values[source], **values}
 
 
 def status_codes(live: dict[str, Any]) -> dict[str, int | float | None]:

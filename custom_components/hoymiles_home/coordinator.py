@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta, tzinfo
 import logging
 from typing import Any
 
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -21,7 +22,9 @@ from .api import (
     microinverters,
 )
 from .battery_telemetry import BatteryTelemetryPoller
+from .live_payload import LiveDelay
 from .device_settings import DeviceSettings, read_retry_delay
+from .sleep_controls import BatterySleepControls
 from .output_power import OutputPowerSettings
 from .battery import battery_settings_confirmed, writable_modes
 from .const import (
@@ -37,7 +40,7 @@ from .const import (
 )
 from .energy import integrate_battery_energy, integrate_positive_energy
 from .module_polling import ModulePoller
-from .inverter import standalone_hms_target
+from .inverter import standalone_hms_target, pv_only_topology
 from .telemetry import PV_POWER_SOURCE, live_connected, number
 from .cloud_logging import CloudDiagnosticError
 
@@ -45,17 +48,27 @@ _LOGGER = logging.getLogger(__name__)
 
 BATTERY_WRITE_CONFIRM_ATTEMPTS = 8
 BATTERY_WRITE_CONFIRM_INTERVAL = 3
+ENDUSER_LIVE_RETENTION_LIMIT = timedelta(minutes=5)
+
+type HoymilesConfigEntry = ConfigEntry[HoymilesHomeCoordinator]
 
 
 class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Coordinate fast live data and slower chart data."""
 
     def __init__(
-        self, hass, client: HoymilesHomeClient, station_id: int,
+        self,
+        hass,
+        client: HoymilesHomeClient,
+        station_id: int,
         pv_power_source: str = "auto",
-        inverter_details: bool = False, station_timezone: tzinfo | None = None,
-        battery_temperatures: bool = False, battery_controls: bool = False,
+        inverter_details: bool = False,
+        station_timezone: tzinfo | None = None,
+        battery_temperatures: bool = False,
+        battery_controls: bool = False,
         device_controls: bool = False,
+        sleep_controls: bool = False,
+        reverse_enduser_battery_flow: bool = False,
     ) -> None:
         super().__init__(
             hass,
@@ -63,21 +76,43 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=DOMAIN,
             update_interval=LIVE_MIN_INTERVAL,
         )
-        self.home_features = getattr(client, "supports_home_features", True) is not False
+        self.home_features = (
+            getattr(client, "supports_home_features", True) is not False
+        )
+        self.sleep_controls = sleep_controls is True and self.home_features
+        self.battery_sleep = BatterySleepControls(self)
         self.station_only = getattr(client, "profile", "home") == "enduser"
+        self._reverse_enduser_battery_flow = reverse_enduser_battery_flow
         self.battery_controls = battery_controls is True and self.home_features
         self.client = client
         self.station_id = station_id
-        self.pv_power_source = "pv" if getattr(client, "profile", "home") == "enduser" else pv_power_source
+        self.pv_power_source = "pv" if self.station_only else pv_power_source
         self.device_tree: list[dict[str, Any]] = []
         self.inverters: list[dict[str, Any]] = []
+        self._model_retry_at: datetime | None = None
+        self._model_retry_count = 0
+        self._model_retry_limit = 2
+        self._model_activity_context = None
+        self._model_activity_missing = False
+        self._model_activity_returned = False
+        self._model_activity_rearmed = False
+        self._model_chart_stamps = {}
+        self._model_recovery_task: asyncio.Task | None = None
         self.station_timezone = station_timezone or dt_util.get_default_time_zone()
         self.inverter_details = inverter_details and self.home_features
         self.battery_telemetry = BatteryTelemetryPoller(
-            hass, client, station_id, battery_temperatures and self.home_features, self._publish_modules
+            hass,
+            client,
+            station_id,
+            battery_temperatures and self.home_features,
+            self._publish_modules,
         )
         self.module_polling = ModulePoller(
-            hass, client, station_id, self.station_timezone, self.inverter_details,
+            hass,
+            client,
+            station_id,
+            self.station_timezone,
+            self.inverter_details,
             self._publish_modules,
         )
         self.station: dict[str, Any] = {}
@@ -89,7 +124,19 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._station_updated = datetime.min.replace(tzinfo=UTC)
         self._station_attempted = datetime.min.replace(tzinfo=UTC)
         self._station_access_validated = False
+        self._station_access_validated_id = None
+        self._battery_capability_context = None
+        self._battery_capability_checked = None
+        self._battery_capability_retry_at = None
+        self._battery_capability_retries = 0
+        self._live_unavailable_reason = None
+        self._live_measurements_unavailable = False
+        self._output_live_context = None
         self._live_uri_retry_at = datetime.min.replace(tzinfo=UTC)
+        self._live_poll_at = datetime.min.replace(tzinfo=UTC)
+        self._live_poll_station_id: int | None = None
+        self._live_poll_pending = False
+        self._enduser_last_live: tuple[int, datetime, dict[str, Any]] | None = None
         self._battery_settings_updated = datetime.min.replace(tzinfo=UTC)
         self._battery_read_retry_at = None
         self._battery_read_retry_count = 0
@@ -103,6 +150,8 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._charge_wh = 0.0
         self._discharge_wh = 0.0
         self._consumption_wh = 0.0
+        self._enduser_battery_sampled_today = False
+        self._enduser_battery_direction_changed_today = False
         self._last_battery_power: float | None = None
         self._last_battery_relay_status: int | None = None
         self._last_battery_sample: datetime | None = None
@@ -110,28 +159,62 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_load_sample: datetime | None = None
         self._next_energy_save = datetime.min.replace(tzinfo=UTC)
         self._battery_settings_lock = asyncio.Lock()
-        self._battery_settings_task: asyncio.Task | None = None
+        self._battery_settings_task: asyncio.Task[bool] | None = None
         self._stopped = False
+        self.unloading = False
         self.device_controls = device_controls is True and self.home_features
         self.device_settings = DeviceSettings(
-            hass, client, station_id, self.device_controls,
+            hass,
+            client,
+            station_id,
+            self.device_controls,
             lambda: self.device_tree,
-            lambda: self.device_controls and not self._stopped,
+            lambda: self.device_controls
+            and self.controls_active
+            and self.station_id == station_id,
             self._publish_device_settings,
         )
         self.cutoff_settings = DeviceSettings(
-            hass, client, station_id, self.battery_controls,
+            hass,
+            client,
+            station_id,
+            self.battery_controls,
             lambda: self.device_tree,
-            lambda: self.battery_controls and not self._stopped,
-            self._publish_device_settings, features=("cutoffs",),
+            lambda: self.battery_controls
+            and self.controls_active
+            and self.station_id == station_id,
+            self._publish_device_settings,
+            features=("cutoffs",),
         )
         self.output_settings = OutputPowerSettings(
-            hass, client, station_id, self.battery_controls,
+            hass,
+            client,
+            station_id,
+            self.battery_controls,
             lambda: self.device_tree,
-            lambda: self.battery_controls and not self._stopped,
+            lambda: self.battery_controls
+            and self.controls_active
+            and self.station_id == station_id,
             self._publish_device_settings,
             get_inverters=lambda: self.inverters,
+            get_live_state=self._output_read_live_state,
+            confirmed_pv_only=self._confirmed_pv_only_for_output,
         )
+
+    def _confirmed_pv_only_for_output(self) -> bool:
+        return (
+            self._battery_capability_context == (self.station_id, self.device_tree)
+            and self._station_access_validated
+            and self._station_access_validated_id == self.station_id
+        )
+
+    def _output_read_live_state(self):
+        if (
+            self._output_live_context is not None
+            and self._output_live_context[0] == self.station_id
+        ):
+            return self._output_live_context[1]
+        return None
 
     def _publish_device_settings(self) -> None:
         if not self._stopped and self.data is not None:
@@ -143,23 +226,58 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if (
             not isinstance(stored, dict)
             or stored.get("date") != self._energy_date
-            or stored.get("calculation_version")
-            != BATTERY_ENERGY_CALCULATION_VERSION
+            or stored.get("calculation_version") != BATTERY_ENERGY_CALCULATION_VERSION
         ):
             return
+        if self.station_only:
+            # Older stores have no direction marker. Adopt the configured
+            # direction on their first save so subsequent changes are detectable.
+            saved_direction = stored.get(
+                "reverse_enduser_battery_flow", self._reverse_enduser_battery_flow
+            )
+            self._enduser_battery_direction_changed_today = (
+                saved_direction is not self._reverse_enduser_battery_flow
+                or stored.get("enduser_battery_direction_changed") is True
+            )
         for key, attribute in (
             ("charge_wh", "_charge_wh"),
             ("discharge_wh", "_discharge_wh"),
             ("consumption_wh", "_consumption_wh"),
         ):
+            if (
+                self._enduser_battery_direction_changed_today
+                and key != "consumption_wh"
+            ):
+                continue
             value = number(stored.get(key))
             if value is not None:
                 setattr(self, attribute, max(float(value), 0.0))
+        if (
+            self.station_only
+            and not self._enduser_battery_direction_changed_today
+            and stored.get("enduser_battery_sampled") is True
+        ):
+            charge = number(stored.get("charge_wh"))
+            discharge = number(stored.get("discharge_wh"))
+            self._enduser_battery_sampled_today = (
+                charge is not None
+                and charge >= 0
+                and discharge is not None
+                and discharge >= 0
+            )
 
     async def async_shutdown(self) -> None:
         """Cancel our background read before the entry is removed or reloaded."""
         self._stopped = True
+        await self.battery_sleep.async_shutdown()
+        self._model_retry_at = None
         self._battery_read_retry_at = None
+        if self._model_recovery_task and not self._model_recovery_task.done():
+            self._model_recovery_task.cancel()
+            try:
+                await self._model_recovery_task
+            except asyncio.CancelledError:
+                pass
         await self.device_settings.async_shutdown()
         await self.cutoff_settings.async_shutdown()
         await self.output_settings.async_shutdown()
@@ -173,10 +291,12 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except asyncio.CancelledError:
                 pass
 
-    def _start_battery_settings_refresh(self, *, retry=False) -> asyncio.Task | None:
+    def _start_battery_settings_refresh(
+        self, *, retry=False
+    ) -> asyncio.Task[bool] | None:
         if not self.home_features:
             return None
-        if standalone_hms_target(self.device_tree, self.inverters) is not None:
+        if not self.battery_reads_applicable:
             self.battery_settings = {"readable": False, "error": "not_applicable"}
             self._battery_read_retry_at = None
             return None
@@ -192,18 +312,103 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         return self._battery_settings_task
 
+    @property
+    def battery_reads_applicable(self) -> bool:
+        """Read-only capability; never relax model/identity checks for writes."""
+        if self._is_standalone_hms():
+            return False
+        return not (
+            self._battery_capability_context == (self.station_id, self.device_tree)
+            and pv_only_topology(self.device_tree)
+        )
+
+    @property
+    def battery_read_applicability_reason(self) -> str:
+        if self._is_standalone_hms():
+            return "standalone_hms"
+        return (
+            "station_pv_without_battery"
+            if not self.battery_reads_applicable
+            else "not_excluded"
+        )
+
+    def _is_standalone_hms(self) -> bool:
+        return (
+            standalone_hms_target(
+                self.device_tree, self.inverters, station_id=self.station_id
+            )
+            is not None
+        )
+
+    async def _async_check_battery_capability(self, stations=None) -> None:
+        if (
+            not self.home_features
+            or self._stopped
+            or not self.battery_reads_applicable
+            or not pv_only_topology(self.device_tree)
+        ):
+            return
+        context = (self.station_id, deepcopy(self.device_tree))
+        if self._battery_capability_checked != context:
+            self._battery_capability_checked = context
+            self._battery_capability_retries = 0
+        elif self._battery_capability_retry_at is None or (
+            datetime.now(UTC) < self._battery_capability_retry_at
+        ):
+            return
+        self._battery_capability_retry_at = None
+        self._battery_capability_context = None
+        try:
+            if stations is None:
+                async with asyncio.timeout(12):
+                    stations = await self.client.async_list_stations()
+        except (HoymilesAuthError, HoymilesRateLimitError):
+            raise
+        except (HoymilesConnectionError, TimeoutError) as err:
+            if not self._stopped and context == (self.station_id, self.device_tree):
+                delay = read_retry_delay(err, self._battery_capability_retries)
+                if delay is not None:
+                    self._battery_capability_retries += 1
+                    self._battery_capability_retry_at = datetime.now(UTC) + delay
+            return
+        if self._stopped or context != (self.station_id, self.device_tree):
+            return
+        matches = (
+            [
+                s
+                for s in stations
+                if isinstance(s, dict)
+                and type(s.get("sid")) is int
+                and s["sid"] == self.station_id
+            ]
+            if isinstance(stations, list)
+            else []
+        )
+        if (
+            len(matches) == 1
+            and matches[0].get("battery_capability") == "pv_without_battery"
+        ):
+            self._battery_capability_context = context
+            self._station_access_validated = True
+            self._station_access_validated_id = self.station_id
+            self.battery_settings = {"readable": False, "error": "not_applicable"}
+            self._battery_read_retry_at = None
+
     async def async_refresh_battery_settings(self) -> bool:
-        """Manually refresh read-only settings, coalescing concurrent requests."""
+        """Refresh read-only settings, sharing an in-flight read and its result."""
         running = self._battery_settings_task and not self._battery_settings_task.done()
         now = datetime.now(UTC)
-        if not running and (now - self._battery_settings_updated < timedelta(seconds=30)
-                            or now < self._battery_settings_paused_until):
+        if not running and (
+            now - self._battery_settings_updated < timedelta(seconds=30)
+            or now < self._battery_settings_paused_until
+        ):
             return False
         task = self._start_battery_settings_refresh()
-        if task is not None:
-            await asyncio.shield(task)
-            return True
-        return False
+        if task is None:
+            return False
+        if not await asyncio.shield(task):
+            raise HoymilesConnectionError("Could not read battery settings")
+        return True
 
     @property
     def modules(self):
@@ -237,10 +442,13 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _publish_modules(self) -> None:
         if not self._stopped and self.data is not None:
-            self.data.update({
-                "modules": self.modules,
-                "inverter_details": self.module_polling.details,
-            })
+            self._consider_model_activity_recovery()
+            self.data.update(
+                {
+                    "modules": self.modules,
+                    "inverter_details": self.module_polling.details,
+                }
+            )
             self.async_update_listeners()
 
     def _energy_store_data(self) -> dict[str, Any]:
@@ -250,13 +458,18 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "charge_wh": self._charge_wh,
             "discharge_wh": self._discharge_wh,
             "consumption_wh": self._consumption_wh,
+            "enduser_battery_sampled": self._enduser_battery_sampled_today,
+            "reverse_enduser_battery_flow": self._reverse_enduser_battery_flow,
+            "enduser_battery_direction_changed": (
+                self._enduser_battery_direction_changed_today
+            ),
         }
 
     async def async_save_energy(self) -> None:
         """Persist calculated battery energy immediately."""
         await self._energy_store.async_save(self._energy_store_data())
 
-    async def _async_refresh_battery_settings(self) -> None:
+    async def _async_refresh_battery_settings(self) -> bool:
         """Refresh read-only battery settings without delaying live telemetry."""
         try:
             async with self._battery_settings_lock, asyncio.timeout(120):
@@ -288,6 +501,7 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.data["battery_settings"] = self.battery_settings
                 # Settings-only updates must not mark a failed live poll healthy.
                 self.async_update_listeners()
+        return self.battery_settings.get("readable") is True
 
     def _update_battery_energy(
         self, live: dict[str, Any], now: datetime
@@ -299,16 +513,20 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._charge_wh = 0.0
             self._discharge_wh = 0.0
             self._consumption_wh = 0.0
-            self._last_battery_power = None
-            self._last_battery_relay_status = None
-            self._last_battery_sample = None
-            self._last_load_power = None
-            self._last_load_sample = None
+            self._enduser_battery_sampled_today = False
+            self._enduser_battery_direction_changed_today = False
+            self._reset_energy_samples()
 
         power = live.get("power")
         power = power if isinstance(power, dict) and live_connected(live) else {}
-        value = number(power.get("bat"))
+        value = (
+            None
+            if self._enduser_battery_direction_changed_today
+            else number(power.get("bat"))
+        )
         if value is not None:
+            if self.station_only:
+                self._enduser_battery_sampled_today = True
             current_power = float(value)
             relay_value = number(live.get("brs"))
             current_relay_status = (
@@ -366,33 +584,60 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "charge_wh": round(self._charge_wh, 3),
             "discharge_wh": round(self._discharge_wh, 3),
             "consumption_wh": round(self._consumption_wh, 3),
+            "enduser_battery_sampled": self._enduser_battery_sampled_today,
         }
 
     def _check_battery_controls(self) -> None:
         """Also reject direct service calls and writes resumed after unload."""
-        if not self.battery_controls or self._stopped:
+        if not self.battery_controls or not self.controls_active:
             raise HoymilesConnectionError(
                 "Battery controls are disabled; enable them in the integration options"
             )
-        if standalone_hms_target(self.device_tree, self.inverters) is not None:
-            raise HoymilesConnectionError("Battery settings are not applicable to this inverter-only station")
+        if not self.battery_reads_applicable:
+            raise HoymilesConnectionError(
+                "Battery settings are not applicable to this inverter-only station"
+            )
+
+    @property
+    def controls_active(self) -> bool:
+        return not self._stopped and not self.unloading
 
     async def _async_apply_battery_settings(
-        self, mode: int | None, *, reserve_soc: int | None = None,
+        self,
+        mode: int | None,
+        *,
+        reserve_soc: int | None = None,
     ) -> None:
         """Write battery settings, read them back and notify entities."""
         async with self._battery_settings_lock:
             self._check_battery_controls()
+            station_id, tree = self.station_id, deepcopy(self.device_tree)
+
+            def guard():
+                self._check_battery_controls()
+                if self.station_id != station_id or self.device_tree != tree:
+                    raise HoymilesConnectionError("Battery settings target changed")
+
             soc_change = reserve_soc is not None
             # Every write uses current cloud settings, including SOC changes.
             # The lock only serializes HA tasks; it cannot protect app edits.
             if not soc_change:
-                if type(mode) is not int or mode not in writable_modes(self.battery_settings):
-                    raise HoymilesConnectionError("Battery mode is not supported for writing")
+                if type(mode) is not int or mode not in writable_modes(
+                    self.battery_settings
+                ):
+                    raise HoymilesConnectionError(
+                        "Battery mode is not supported for writing"
+                    )
             method = self.battery_settings.get("request_method")
-            fresh = await self.client.async_battery_settings(self.station_id)
-            if fresh.get("readable") is not True or fresh.get("request_method") != method:
-                raise HoymilesConnectionError("Fresh battery mode settings are unavailable")
+            fresh = await self.client.async_battery_settings(station_id)
+            guard()
+            if (
+                fresh.get("readable") is not True
+                or fresh.get("request_method") != method
+            ):
+                raise HoymilesConnectionError(
+                    "Fresh battery mode settings are unavailable"
+                )
             self.battery_settings = fresh
             if self.data is not None:
                 self.data["battery_settings"] = fresh
@@ -405,10 +650,16 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 settings = self.battery_settings.get("active_settings")
             else:
                 if mode not in writable_modes(self.battery_settings):
-                    raise HoymilesConnectionError("Battery mode is not supported for writing")
+                    raise HoymilesConnectionError(
+                        "Battery mode is not supported for writing"
+                    )
                 modes = self.battery_settings.get("mode_settings")
                 settings = modes.get(mode) if isinstance(modes, dict) else None
-            if isinstance(mode, bool) or not isinstance(mode, int) or not isinstance(settings, dict):
+            if (
+                isinstance(mode, bool)
+                or not isinstance(mode, int)
+                or not isinstance(settings, dict)
+            ):
                 raise HoymilesConnectionError("Battery mode settings are unavailable")
             mode_data = deepcopy(settings)
             if reserve_soc is not None:
@@ -419,20 +670,25 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raise HoymilesConnectionError(
                     "Battery settings are not verified against current app data"
                 )
-            if reserve_soc is not None and self.battery_settings.get("reserve_soc_verified") is not True:
-                raise HoymilesConnectionError("Reserve SOC is not verified against current app data")
+            if soc_change and (
+                self.battery_settings.get("reserve_soc_verified") is not True
+                or (method == "station_action_83" and "soc_h" not in mode_data)
+            ):
+                raise HoymilesConnectionError(
+                    "Reserve SOC is not verified against current app data"
+                )
             request_method = self.battery_settings.get("request_method")
-            self._check_battery_controls()
             await self.client.async_write_battery_settings(
-                self.station_id,
+                station_id,
                 mode,
                 mode_data,
                 request_method=request_method,
+                guard=guard,
             )
             for attempt in range(BATTERY_WRITE_CONFIRM_ATTEMPTS):
-                self._check_battery_controls()
-                refreshed = await self.client.async_battery_settings(self.station_id)
-                self._check_battery_controls()
+                guard()
+                refreshed = await self.client.async_battery_settings(station_id)
+                guard()
                 self.battery_settings = refreshed
                 if self.data is not None:
                     self.data["battery_settings"] = refreshed
@@ -440,7 +696,10 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if (
                     refreshed.get("readable") is True
                     and refreshed.get("request_method") == request_method
-                    and (reserve_soc is None or refreshed.get("reserve_soc_verified") is True)
+                    and (
+                        reserve_soc is None
+                        or refreshed.get("reserve_soc_verified") is True
+                    )
                     and battery_settings_confirmed(refreshed, mode, mode_data)
                 ):
                     return
@@ -452,65 +711,296 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_set_battery_reserve_soc(self, reserve_soc: int) -> None:
         """Set reserve SOC using a fresh settings snapshot under the write lock."""
-        if isinstance(reserve_soc, bool) or not isinstance(reserve_soc, int) or not 10 <= reserve_soc <= 100:
-            raise HoymilesConnectionError("Reserve SOC must be an integer from 10 to 100")
+        if (
+            isinstance(reserve_soc, bool)
+            or not isinstance(reserve_soc, int)
+            or not 10 <= reserve_soc <= 100
+        ):
+            raise HoymilesConnectionError(
+                "Reserve SOC must be an integer from 10 to 100"
+            )
         await self._async_apply_battery_settings(None, reserve_soc=reserve_soc)
 
     async def async_set_battery_mode(self, mode: int) -> None:
         """Switch mode while preserving the latest complete settings block."""
         await self._async_apply_battery_settings(mode)
 
+    def _consider_model_activity_recovery(self) -> None:
+        """Allow one bounded second cycle after measurements return.
+
+        Merely fetching the same old chart again is not a recovery signal.
+        Bind the signal to the unchanged station/tree and retryable devices.
+        No request is made here; the existing update ticks run scheduled reads.
+        """
+        if self._stopped or not self.home_features:
+            return
+        identities = {
+            item["id"]
+            for item in self.inverters
+            if item.get("_model_discovery", {}).get("retryable") is True
+        }
+        if not identities:
+            return
+        context = (self.station_id, self.device_tree)
+        if self._model_activity_context is None:
+            self._model_activity_context = deepcopy(context)
+        if context != self._model_activity_context:
+            return
+        available = self._output_read_live_state() == "available"
+        fresh_chart = False
+        advanced_chart = False
+        for key, stamp in self.module_polling.module_field_updated.items():
+            if key[0] not in identities:
+                continue
+            previous = self._model_chart_stamps.get(key)
+            if previous is None or stamp > previous:
+                self._model_chart_stamps[key] = stamp
+            if self.module_polling.is_fresh(*key):
+                fresh_chart = True
+                advanced_chart |= previous is not None and stamp > previous
+        if not available and not fresh_chart:
+            self._model_activity_missing = True
+        if self._model_activity_missing and (available or advanced_chart):
+            self._model_activity_returned = True
+        if (
+            self._model_activity_returned
+            and (available or fresh_chart)
+            and not self._model_activity_rearmed
+            and self._model_retry_count == 2
+            and self._model_retry_at is None
+            and (self._model_recovery_task is None or self._model_recovery_task.done())
+        ):
+            self._model_activity_rearmed = True
+            self._model_retry_limit = 4
+            self._model_retry_at = datetime.now(UTC) + MODULE_INTERVAL
+
+    async def _async_enrich_inverter_models(self) -> None:
+        """Recover missing metadata with bounded retries on existing ticks.
+
+        These five/fifteen-minute delays are client policy, not cloud limits.
+        Never apply a result after unload or a concurrent identity/tree change.
+        """
+        self._model_retry_at = None
+        if self._stopped or not self.home_features:
+            return
+        if self._model_retry_count > 2 and self._model_activity_context != (
+            self.station_id,
+            self.device_tree,
+        ):
+            return
+        station_id = self.station_id
+        tree = deepcopy(self.device_tree)
+        original = deepcopy(self.inverters)
+        requested = [
+            item
+            for item in original
+            if self._model_retry_count == 0
+            or item.get("_model_discovery", {}).get("retryable") is True
+        ]
+        if not requested:
+            return
+        recovered = await self.client.async_enrich_inverters(station_id, requested)
+        if (
+            self._stopped
+            or self.station_id != station_id
+            or self.device_tree != tree
+            or self.inverters != original
+        ):
+            return
+        replacements = {item["id"]: item for item in recovered}
+        enriched = [replacements.get(item["id"], item) for item in original]
+        self.inverters = enriched
+        if self.data is not None:
+            self.data["inverters"] = enriched
+            self.async_update_listeners()
+        delays = (MODULE_INTERVAL, 3 * MODULE_INTERVAL) * 2
+        if self._model_retry_count < self._model_retry_limit and any(
+            item.get("_model_discovery", {}).get("retryable") is True
+            for item in enriched
+        ):
+            self._model_retry_at = datetime.now(UTC) + delays[self._model_retry_count]
+
+    def _start_model_recovery(self) -> None:
+        """Coalesce optional reads without delaying the fast live update."""
+        if (
+            self._stopped
+            or not self.home_features
+            or self._model_retry_at is None
+            or self._model_retry_count >= self._model_retry_limit
+            or datetime.now(UTC) < self._model_retry_at
+            or self._model_recovery_task is not None
+            and not self._model_recovery_task.done()
+        ):
+            return
+        self._model_retry_at = None
+        self._model_retry_count += 1
+        self._model_recovery_task = self.hass.async_create_background_task(
+            self._async_enrich_inverter_models(), f"{DOMAIN} model discovery recovery"
+        )
+
+    async def _async_validate_station_access(self):
+        """Validate partial startup and retain the station list for Home capability discovery."""
+        stations = None
+        if self.station_only:
+            await self.client.async_validate_station(self.station_id)
+        else:
+            stations = await self.client.async_list_stations()
+            if (
+                type(self.station_id) is not int
+                or self.station_id <= 0
+                or not isinstance(stations, list)
+                or not any(
+                    isinstance(station, dict)
+                    and type(station.get("sid")) is int
+                    and station["sid"] == self.station_id
+                    for station in stations
+                )
+            ):
+                raise HoymilesConnectionError(
+                    "Selected station is not accessible to this account"
+                )
+        self._station_access_validated = True
+        self._station_access_validated_id = self.station_id
+        return stations
+
+    def _start_background_reads(self, now: datetime) -> None:
+        """Schedule slower reads through their existing intervals and guards."""
+        if now >= self._battery_settings_paused_until:
+            if now - self._battery_settings_updated >= BATTERY_SETTINGS_INTERVAL:
+                self._battery_settings_updated = now
+                self._start_battery_settings_refresh()
+            elif (
+                self._battery_read_retry_at is not None
+                and now >= self._battery_read_retry_at
+            ):
+                self._start_battery_settings_refresh(retry=True)
+
+        if self.battery_reads_applicable:
+            self.battery_telemetry.start()
+        self.device_settings.start()
+        self.cutoff_settings.start()
+        self.output_settings.start()
+        if now - self._modules_updated >= MODULE_INTERVAL:
+            self._modules_updated = now
+            if self.home_features:
+                self.module_polling.start(self.inverters)
+
+    def _schedule_live_poll(
+        self, now: datetime, milliseconds: int | float, *, pending: bool
+    ) -> None:
+        remaining = datetime.max.replace(tzinfo=UTC) - now
+        if pending:
+            # A validated integer wait can exceed the datetime range.
+            milliseconds = min(milliseconds, remaining // timedelta(milliseconds=1))
+        try:
+            delay = max(LIVE_MIN_INTERVAL, timedelta(milliseconds=milliseconds))
+        except OverflowError:
+            delay = LIVE_MIN_INTERVAL
+        self.update_interval = min(delay, STATION_INTERVAL)
+        self._live_poll_pending = pending
+        if pending or delay > STATION_INTERVAL:
+            self._live_poll_at = now + min(delay, remaining)
+            self._live_poll_station_id = self.station_id
+        else:
+            self._live_poll_station_id = None
+
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             now = datetime.now(UTC)
             live = {}
             live_available = False
-            if now >= self._live_uri_retry_at:
+            station_access_rows = None
+            waiting_for_live = (
+                now < self._live_poll_at and self._live_poll_station_id == self.station_id
+            )
+            pending_live = waiting_for_live and self._live_poll_pending
+            if not waiting_for_live and now >= self._live_uri_retry_at:
+                self._live_unavailable_reason = None
                 try:
-                    live = await self.client.async_live(self.station_id)
+                    result = await self.client.async_live(self.station_id)
                 except CloudDiagnosticError as err:
                     # An absent server address is not usable offline telemetry.
                     # Validate the station independently before accepting partial setup.
-                    if err.reason != "missing_uri":
+                    self._live_unavailable_reason = err.reason
+                    if err.reason not in {"missing_uri", "live_no_measurements"}:
                         raise
                     self._live_uri_retry_at = datetime.now(UTC) + STATION_INTERVAL
                 else:
-                    live_available = True
                     self._live_uri_retry_at = datetime.min.replace(tzinfo=UTC)
-            if not live_available:
-                self._reset_energy_samples()
-                if not self._station_access_validated:
-                    if self.station_only:
-                        await self.client.async_validate_station(self.station_id)
+                    if isinstance(result, LiveDelay):
+                        pending_live = True
+                        self._schedule_live_poll(
+                            datetime.now(UTC), result.milliseconds, pending=True
+                        )
                     else:
-                        stations = await self.client.async_list_stations()
-                        if (type(self.station_id) is not int or self.station_id <= 0 or not isinstance(stations, list)
-                                or not any(isinstance(station, dict)
-                                           and type(station.get("sid")) is int
-                                           and station["sid"] == self.station_id for station in stations)):
-                            raise HoymilesConnectionError("Selected station is not accessible to this account")
-                    self._station_access_validated = True
+                        live = result
+                        live_available = True
+                        self._output_live_context = (
+                            self.station_id,
+                            (
+                                "offline"
+                                if number(live.get("con")) == 0
+                                else "available" if live_connected(live) else "unavailable"
+                            ),
+                        )
+            if not live_available:
+                if waiting_for_live or pending_live:
+                    self._live_unavailable_reason = "live_poll_delayed"
+                if not waiting_for_live or self._output_read_live_state() != "offline":
+                    self._output_live_context = (self.station_id, "unavailable")
+                self._reset_energy_samples()
+                if (not waiting_for_live or pending_live) and (
+                    not self._station_access_validated
+                    or self._station_access_validated_id != self.station_id
+                ):
+                    station_access_rows = await self._async_validate_station_access()
             now = datetime.now(UTC)
             battery_energy = self._update_battery_energy(live, now)
-            delay_ms = number(live.get("dly"))
-            try:
-                self.update_interval = max(
-                    LIVE_MIN_INTERVAL, timedelta(milliseconds=delay_ms or 0)
+            retained_at = None
+            if live_available:
+                self._schedule_live_poll(
+                    now, number(live.get("dly")) or 0, pending=False
                 )
-            except OverflowError:
-                self.update_interval = LIVE_MIN_INTERVAL
-            if not live_available:
+                if self.station_only and live_connected(live):
+                    self._enduser_last_live = (self.station_id, now, live)
+                else:
+                    self._enduser_last_live = None
+            elif waiting_for_live or pending_live:
+                self.update_interval = max(
+                    LIVE_MIN_INTERVAL, min(self._live_poll_at - now, STATION_INTERVAL)
+                )
+                if self._enduser_last_live is not None:
+                    sample_station, sample_at, sample = self._enduser_last_live
+                    # Long server waits and repeated wait-only replies cannot
+                    # keep an old measurement visible indefinitely.
+                    remaining = ENDUSER_LIVE_RETENTION_LIMIT - (now - sample_at)
+                    if (
+                        sample_station == self.station_id
+                        and timedelta(0) < remaining <= ENDUSER_LIVE_RETENTION_LIMIT
+                    ):
+                        live, retained_at = sample, sample_at
+                        self.update_interval = min(self.update_interval, remaining)
+                    else:
+                        self._enduser_last_live = None
+            else:
                 self.update_interval = STATION_INTERVAL
+                self._enduser_last_live = None
 
             if not self.device_tree and not self.station_only:
                 tree = await self.client.async_device_tree(self.station_id)
                 if not isinstance(tree, (list, dict)):
                     raise HoymilesConnectionError("Invalid station device tree")
                 self.device_tree = tree
-                self.inverters = microinverters(self.device_tree, children_only=not self.home_features)
-                self.inverters = await self.client.async_enrich_inverters(
-                    self.station_id, self.inverters
+                self.inverters = microinverters(
+                    self.device_tree, children_only=not self.home_features
                 )
+                await self._async_enrich_inverter_models()
+            elif self._model_retry_at is not None and now >= self._model_retry_at:
+                self._start_model_recovery()
+
+            self._consider_model_activity_recovery()
+
+            await self._async_check_battery_capability(station_access_rows)
 
             if now - self._station_attempted >= STATION_INTERVAL:
                 # Failed totals must not turn a once-per-minute request into
@@ -527,29 +1017,25 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else:
                     self._station_updated = now
 
-            if (now >= self._battery_settings_paused_until
-                    and now - self._battery_settings_updated >= BATTERY_SETTINGS_INTERVAL):
-                self._battery_settings_updated = now
-                self._start_battery_settings_refresh()
-            elif (now >= self._battery_settings_paused_until
-                  and self._battery_read_retry_at is not None
-                  and now >= self._battery_read_retry_at):
-                self._start_battery_settings_refresh(retry=True)
+            self._start_background_reads(now)
 
-            if standalone_hms_target(self.device_tree, self.inverters) is None:
-                self.battery_telemetry.start()
-            self.device_settings.start()
-            self.cutoff_settings.start()
-            self.output_settings.start()
-            if now - self._modules_updated >= MODULE_INTERVAL:
-                self._modules_updated = now
-                if self.home_features:
-                    self.module_polling.start(self.inverters)
+            # Report a live-only outage when the station still refreshes but
+            # there is no usable current or briefly retained reading to show.
+            live_unavailable = (
+                not live_available and retained_at is None
+            ) or not live_connected(live)
+            if live_unavailable != self._live_measurements_unavailable:
+                self._live_measurements_unavailable = live_unavailable
+                if live_unavailable:
+                    _LOGGER.info("Hoymiles live measurements became unavailable")
+                else:
+                    _LOGGER.info("Hoymiles live measurements recovered")
 
             return {
                 PV_POWER_SOURCE: self.pv_power_source,
                 "live": live,
                 "live_available": live_available,
+                "live_last_confirmed_at": retained_at,
                 "station": self.station,
                 "device_tree": self.device_tree,
                 "inverters": self.inverters,
@@ -559,17 +1045,32 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "battery_settings": self.battery_settings,
             }
         except HoymilesAuthError as err:
-            self._reset_energy_samples()
+            self._clear_failed_live_refresh()
             raise ConfigEntryAuthFailed(str(err)) from err
         except HoymilesRateLimitError as err:
-            self._reset_energy_samples()
+            self._clear_failed_live_refresh()
             raise UpdateFailed(str(err), retry_after=err.retry_after) from err
         except HoymilesConnectionError as err:
-            self._reset_energy_samples()
+            self._clear_failed_live_refresh()
+            if (
+                self.data is None
+                and self.station_only
+                and isinstance(err, CloudDiagnosticError)
+                and err.reason == "unsupported_profile_operation"
+            ):
+                raise ConfigEntryError(
+                    translation_domain=DOMAIN,
+                    translation_key="unsupported_station",
+                ) from err
             raise UpdateFailed(str(err)) from err
 
+    def _clear_failed_live_refresh(self) -> None:
+        self._enduser_last_live = None
+        self._output_live_context = (self.station_id, "unavailable")
+        self._reset_energy_samples()
+
     def _reset_energy_samples(self) -> None:
-        """Do not integrate across a failed refresh, even a short interruption."""
+        """Break energy integration at day boundaries or missing measurements."""
         self._last_battery_power = self._last_battery_sample = None
         self._last_battery_relay_status = None
         self._last_load_power = self._last_load_sample = None

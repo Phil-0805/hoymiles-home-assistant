@@ -10,70 +10,215 @@ from .const import DEFAULT_PORT_COUNT
 # Only an explicit model number is evidence of a model/physical input count.
 # Serial numbers, numeric model IDs and installed PV modules are not equivalent.
 _HMS_MODEL = re.compile(r"\bHMS-\d+(?:DW|W)?-([124])(?:WB|T)\b", re.IGNORECASE)
+HIFLOW_800_MODEL = "HF-800-WB"
+_HIFLOW_800 = re.compile(r"\bHF-?800-?WB\b", re.IGNORECASE)
+# HMT-1800/2250-6T: six physical PV inputs (three MPPTs, two inputs each).
+# Model/port recognition does not extend the HMS-only control target below.
+_HMT_MODEL = re.compile(r"\bHMT-(?:1800|2250)-(6)T\b", re.IGNORECASE)
+
+MODEL_DISCOVERY_REASONS = frozenset(
+    {
+        "empty_data",
+        "unexpected_data_type",
+        "candidate_missing",
+        "ambiguous_candidate",
+        "invalid_identity_type",
+        "identity_mismatch",
+        "serial_mismatch",
+        "model_missing",
+        "invalid_model_type",
+        "unsupported_model",
+        "authentication",
+        "rate_limited",
+        "connection",
+        "timeout",
+        "transport_error",
+        "http_error",
+        "cloud_rejected",
+        "redirect_rejected",
+        "invalid_json",
+        "unexpected_response",
+        "session_expired",
+        "client_update_required",
+        "home_app_required",
+        "unexpected_error",
+    }
+)
+
+
+def model_metadata_reason(candidate: Any, original: dict[str, Any]) -> str | None:
+    """Explain rejected metadata without returning private values or field names."""
+    if candidate is None or candidate == {}:
+        return "empty_data"
+    if not isinstance(candidate, dict):
+        return "unexpected_data_type"
+    if "id" in candidate:
+        if type(candidate["id"]) is not int:
+            return "invalid_identity_type"
+        if candidate["id"] != original["id"]:
+            return "identity_mismatch"
+    if original.get("sn") and candidate.get("sn") and original["sn"] != candidate["sn"]:
+        return "serial_mismatch"
+    if inverter_model(candidate) != "Hoymiles microinverter":
+        return None
+    fields = [
+        candidate[key]
+        for key in ("model_no", "model", "model_name", "name")
+        if key in candidate and candidate[key] not in (None, "")
+    ]
+    if not fields:
+        return "model_missing"
+    return (
+        "unsupported_model"
+        if any(isinstance(value, str) for value in fields)
+        else "invalid_model_type"
+    )
 
 
 def inverter_model(inverter: dict[str, Any]) -> str:
-    """Use an explicit HMS model, otherwise avoid claiming a specific device."""
+    """Use an explicit supported model, otherwise avoid a specific device claim."""
     for key in ("model_no", "model", "model_name", "name"):
         value = inverter.get(key)
-        if isinstance(value, str) and (match := _HMS_MODEL.search(value)):
-            return match.group(0).upper()
+        if isinstance(value, str):
+            model = value.strip()
+            if key != "name" and (
+                _HIFLOW_800.fullmatch(model) or model.casefold() == "hiflow 800"
+            ):
+                return HIFLOW_800_MODEL
+            for pattern in (_HMS_MODEL, _HMT_MODEL):
+                if match := pattern.search(value):
+                    return match.group(0).upper()
     return "Hoymiles microinverter"
 
 
 def inverter_ports(inverter: dict[str, Any]) -> range:
     """Derive physical inputs from a known model; retain legacy probes if unknown."""
-    match = _HMS_MODEL.fullmatch(inverter_model(inverter))
+    model = inverter_model(inverter)
+    match = _HMS_MODEL.fullmatch(model) or _HMT_MODEL.fullmatch(model)
     count = int(match.group(1)) if match else DEFAULT_PORT_COUNT
     return range(1, count + 1)
 
 
-def standalone_hms_target(tree: Any, enriched: Any = None) -> dict[str, Any] | None:
+def standalone_hms_target(
+    tree: Any, enriched: Any = None, *, station_id: int | None = None
+) -> dict[str, Any] | None:
     """Return a verified target; diagnostics use exactly the same assessment."""
-    return standalone_hms_assessment(tree, enriched)[0]
+    return standalone_hms_assessment(tree, enriched, station_id=station_id)[0]
 
 
-def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | None, str]:
-    """Recognize one explicit HMS with optional DTU/repeater nodes.
+def _has_storage(value: Any) -> bool:
+    """Treat storage anywhere in the tree as a veto, including conflicting metadata."""
+    if isinstance(value, dict):
+        return value.get("type") == 12 or any(_has_storage(v) for v in value.values())
+    return isinstance(value, list) and any(_has_storage(v) for v in value)
 
-    Unknown, empty, malformed and mixed trees retain the existing battery path.
-    This is a narrow station-level capability, not a guessed battery address.
-    """
+
+def pv_only_topology(tree: Any) -> bool:
+    """Check topology only, never infer a model or authorize a control target."""
+    identities = set()
+    inverters = 0
+
+    def visit(nodes):
+        nonlocal inverters
+        if not isinstance(nodes, list) or not nodes:
+            return False
+        for node in nodes:
+            if not isinstance(node, dict):
+                return False
+            kind, identity = node.get("type"), node.get("id")
+            if (
+                type(kind) is not int
+                or kind not in (1, 2, 3)
+                or type(identity) is not int
+                or identity <= 0
+                or (kind, identity) in identities
+            ):
+                return False
+            identities.add((kind, identity))
+            inverters += kind == 3
+            for key in ("devices", "children"):
+                children = node.get(key)
+                if children is not None and children != [] and not visit(children):
+                    return False
+        return True
+
+    return not _has_storage(tree) and visit(tree) and inverters > 0
+
+
+def standalone_hms_assessment(
+    tree: Any, enriched: Any = None, *, station_id: int | None = None
+) -> tuple[dict | None, str]:
+    """Recognize one explicit HMS with optional DTU/repeater nodes."""
+    return _standalone_assessment(tree, enriched, station_id=station_id)
+
+
+def standalone_output_target(tree, enriched, *, station_id):
+    """Recognize a standalone inverter with a known output protocol."""
+    target, _ = _standalone_assessment(
+        tree, enriched, station_id=station_id, allow_hiflow=True
+    )
+    return target
+
+
+def standalone_pv_read_target(tree, *, station_id):
+    """Validate a single inverter for a station read without assuming its model."""
+    target, _ = _standalone_assessment(
+        tree, None, station_id=station_id, topology_only=True
+    )
+    return target
+
+
+def _standalone_assessment(
+    tree, enriched, *, station_id, allow_hiflow=False, topology_only=False
+):
     inverters = []
     identities = set()
     reason = "no_inverter"
 
+    def supported(model):
+        return bool(_HMS_MODEL.fullmatch(model)) or (
+            allow_hiflow and model == HIFLOW_800_MODEL
+        )
+
     def model_for(node):
         nonlocal reason
         model = inverter_model(node)
-        if _HMS_MODEL.fullmatch(model):
+        if supported(model):
             return model
         # Supplemental metadata may supply a model, never a device identity or
         # topology. It must still describe this exact original Home-tree node.
         if not isinstance(enriched, list):
             reason = "missing_model_metadata"
             return None
-        candidates = [item for item in enriched if isinstance(item, dict)
-                      and type(item.get("id")) is int and item["id"] == node["id"]]
+        candidates = [
+            item
+            for item in enriched
+            if isinstance(item, dict)
+            and type(item.get("id")) is int
+            and item["id"] == node["id"]
+        ]
         if len(candidates) != 1:
-            reason = "missing_model_metadata" if not candidates else "ambiguous_model_metadata"
+            reason = (
+                "missing_model_metadata"
+                if not candidates
+                else "ambiguous_model_metadata"
+            )
             return None
         candidate = candidates[0]
         discovery = candidate.get("_model_discovery")
-        if (type(candidate.get("type")) is not int or candidate["type"] != 3
-                or candidate.get("sn") != node.get("sn")
-                or not isinstance(discovery, dict) or discovery.get("result") != "identified"
-                or discovery.get("source") not in {"web_tree", "micro_detail"}):
+        if (
+            type(candidate.get("type")) is not int
+            or candidate["type"] != 3
+            or candidate.get("sn") != node.get("sn")
+            or not isinstance(discovery, dict)
+            or discovery.get("result") != "identified"
+            or discovery.get("source") not in {"web_tree", "micro_detail"}
+        ):
             reason = "unverified_model_metadata"
             return None
         model = inverter_model(candidate)
         reason = "unsupported_model"
-        return model if _HMS_MODEL.fullmatch(model) else None
-
-    def has_storage(value):
-        if isinstance(value, dict):
-            return value.get("type") == 12 or any(has_storage(child) for child in value.values())
-        return isinstance(value, list) and any(has_storage(child) for child in value)
+        return model if supported(model) else None
 
     def visit(nodes):
         nonlocal reason
@@ -83,6 +228,12 @@ def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | N
         for node in nodes:
             if not isinstance(node, dict):
                 reason = "invalid_node"
+                return False
+            if station_id is not None and any(
+                key in node and (type(node[key]) is not int or node[key] != station_id)
+                for key in ("sid", "station_id")
+            ):
+                reason = "station_mismatch"
                 return False
             kind, identity = node.get("type"), node.get("id")
             if type(kind) is not int or kind not in (1, 2, 3):
@@ -96,10 +247,13 @@ def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | N
                 return False
             identities.add((kind, identity))
             if kind == 3:
-                model = model_for(node)
-                if model is None:
-                    return False
-                inverters.append({"id": identity, "model": model})
+                inverter = {"id": identity}
+                if not topology_only:
+                    model = model_for(node)
+                    if model is None:
+                        return False
+                    inverter["model"] = model
+                inverters.append(inverter)
             # Home DevicesDTO nests physical nodes in `devices`; the web
             # tree uses `children`. Both must be checked, including conflicts.
             for key in ("children", "devices"):
@@ -108,7 +262,7 @@ def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | N
                     return False
         return True
 
-    if has_storage(tree):
+    if _has_storage(tree):
         return None, "storage_present"
     if not isinstance(tree, list):
         return None, "unsupported_tree_shape"
@@ -118,4 +272,7 @@ def standalone_hms_assessment(tree: Any, enriched: Any = None) -> tuple[dict | N
         return None, reason
     if len(inverters) != 1:
         return None, "no_inverter" if not inverters else "multiple_inverters"
-    return {"inverter": inverters[0], "devices": tuple(sorted(identities))}, "recognized"
+    return {
+        "inverter": inverters[0],
+        "devices": tuple(sorted(identities)),
+    }, "recognized"

@@ -1,2 +1,4 @@
 pytest-homeassistant-custom-component==0.13.375
 argon2-cffi==25.1.0
+# Match both tested HA Core versions and the fixture that patches recover_adapter.
+habluetooth==7.1.2

@@ -29,19 +29,29 @@ console.log('Pinned Node-RED decoder matches the synthetic module fixture. No cl
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reference-file", type=Path, help="Use a local copy for a fully offline check")
+    parser.add_argument(
+        "--reference-file", type=Path, help="Use a local copy for a fully offline check"
+    )
     args = parser.parse_args()
-    source = args.reference_file.read_bytes() if args.reference_file else urlopen(URL, timeout=20).read()
+    source = (
+        args.reference_file.read_bytes()
+        if args.reference_file
+        else urlopen(URL, timeout=20).read()
+    )
     # Normalize the final newline only; the reviewed source must otherwise match.
     source = source.rstrip(b"\r\n") + b"\n"
     if hashlib.sha256(source).hexdigest() != SHA256:
         raise SystemExit("Reference checksum mismatch; refusing to execute it")
-    fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/module_snapshot.json"
+    fixture = (
+        Path(__file__).resolve().parents[1] / "tests/fixtures/module_snapshot.json"
+    )
     json.loads(fixture.read_text())
     with tempfile.TemporaryDirectory() as directory:
         reference = Path(directory) / "module-data.cjs"
         reference.write_bytes(source)
-        subprocess.run(["node", "-e", CHECK, str(reference), str(fixture)], check=True, timeout=10)
+        subprocess.run(
+            ["node", "-e", CHECK, str(reference), str(fixture)], check=True, timeout=10
+        )
 
 
 if __name__ == "__main__":

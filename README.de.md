@@ -15,13 +15,12 @@ unterstützte Batterieeinstellungen über die Hoymiles-Cloud einzubinden.
 Node-RED oder ein MQTT-Broker sind nicht erforderlich. Das Community-Projekt
 ist unabhängig von Hoymiles und offiziell im HACS-Standardkatalog gelistet.
 
-**v0.6.1** verbessert Home-Anmeldung und Startwiederherstellung,
-Standalone-HMS-Erkennung, Chart-Verfügbarkeit und gespeicherte Leistungsgrenzen.
-Zusätzlich sind ausdrücklich wählbare, experimentelle Installer- und
-Enduser-Profile zum Lesen enthalten. Bestehende Installationen können direkt
-aktualisiert werden.
+**v0.6.2** ergänzt den Sensor „Batterieheizung aktiv“, PV-Messwerte für
+sechs HMT-Eingänge, optionale Historien-Abtastung und einen Prozentregler für
+unterstützte HiFlow-800-Anlagen. Enduser-Anlagen profitieren von Verbesserungen
+bei der Leistungsrichtung und bei Wartezeiten zwischen Live-Abrufen.
 
-[Neu in v0.6.1](docs/release-0.6.1.md) · [Upgrade-Hinweise](#update-auf-061)
+[Neu in v0.6.2](docs/release-0.6.2.md) · [Upgrade-Hinweise](#update-auf-062)
 
 [Installation](#installation) · [Funktionen](#funktionen) · [Steuerung](#steuerung) ·
 [Betatest](#beta-versionen-testen) · [Probleme](#probleme-untersuchen)
@@ -47,7 +46,7 @@ vorhandene Integration und Entitäten nicht neu angelegt werden.
 **S-Miles Home, S-Miles Installer und S-Miles Enduser sind unterschiedliche Apps.**
 Das passende Profil auswählen; Anlagenbesitz allein bestimmt die API-Familie nicht.
 
-| Profil | Umfang in v0.6.1 |
+| Profil | Umfang in v0.6.2 |
 | --- | --- |
 | Home | Die folgenden Funktionen und optionalen Steuerungen, soweit von der Anlage geliefert |
 | Installer — experimentell, nur Lesen | Live-Stationswerte, Energiewerte und grundlegende Geräteidentität/Modell; keine Home-Steuerungen, Modulcharts oder zusätzlichen Wechselrichterwerte |
@@ -55,8 +54,8 @@ Das passende Profil auswählen; Anlagenbesitz allein bestimmt die API-Familie ni
 
 Installer-Kontozugriff und Enduser-Einrichtung wurden als funktionierend gemeldet.
 Vollständige Messwertabdeckung ist nicht für jede Anlage bestätigt. Mehrere Werte
-am gemeldeten HIS-6L-G3-Enduser-Aufbau sind weiterhin unverfügbar und werden
-untersucht; sie werden nicht als bestätigte Nullwerte behandelt. Siehe Umfang und
+am gemeldeten HIS-6L-G3-Enduser-Aufbau können unverfügbar bleiben. Die letzten gemeldeten Aussetzer werden
+noch untersucht. Siehe Umfang und
 Grenzen für [Installer](docs/installer-app-protocol.md) und
 [Enduser](docs/enduser-app-protocol.md).
 
@@ -71,8 +70,8 @@ Die Verfügbarkeit hängt von Gerät, Firmware und Cloud-Antwort ab.
 | PV-Module | Leistung, Spannung und Strom aus Fünf-Minuten-Diagrammen; wählbare PV-Datenquelle |
 | Batterie | Modus, Reserve-SOC und schreibgeschützte Statusdiagnose |
 | Batteriesteuerung | Automatische Temperaturabfrage und getrennte Lade-/Entladeschlussstufen |
-| Geräteeinstellungen | Freigabe automatischer Batterieheizung, LED-Farbe/-Helligkeit, Displayhelligkeit und getrennte Ausschaltverzögerungen |
-| Ausgangsleistung | Watt-Regler bei vollständigen Cloud-Einstellungen, Grenzen und Phasenangaben; Gerätebestätigung noch offen |
+| Geräteeinstellungen | Heizaktivität und Freigabe automatischer Batterieheizung, LED-Farbe/-Helligkeit, Displayhelligkeit und getrennte Ausschaltverzögerungen |
+| Ausgangsleistung | Watt-Regler bei vollständigen Cloud-Einstellungen, Prozentregler für unterstützte HiFlow-800-Anlagen und Nur-Lese-Anzeige für bestätigte Einzelwechselrichter ohne erkanntes Modell |
 | Diagnose | Fehlerstelle und Fehlergrund bei Login-/Verbindungsproblemen sowie Wiederherstellungsversuch bei fehlender Live-Serveradresse |
 
 Live-Abfragen folgen dem von Hoymiles vorgegebenen Intervall mit mindestens drei
@@ -89,21 +88,31 @@ Behandlung. Die Verfügbarkeit der Cloud kann sämtliche Messwerte beeinflussen.
 
 Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home → Konfigurieren**:
 
-| Option | Aktiviert |
+| Option | Wirkung |
 | --- | --- |
-| **Batteriesteuerung freigeben** | Batteriemodus, Reserve-SOC, getrennte Schlussstufen und unterstützte Ausgangsleistungseinstellungen |
-| **Gerätesteuerung freigeben** | Heizungsfreigabe, LED- und Displayeinstellungen |
-| **Zusätzliche Wechselrichter-Messwerte (Beta)** | Optionale Wechselrichtertemperatur, Frequenz und AC-Spannung, soweit verfügbar |
+| **Steuerung freigeben (Batteriemodus, SOC und Ausgangsleistung)** | Batteriemodus, Reserve-SOC, getrennte Schlussstufen und unterstützte Ausgangsleistungseinstellungen |
+| **Gerätesteuerung freigeben (Heizung, Licht und Display)** | Heizungsfreigabe, LED- und Displayeinstellungen |
+| **Aufwecken und Ruhezustand der AC-Batterie erlauben (Beta)** | Zwei separate Buttons bei genau einem erkannten AC-Batteriecontroller; Home-Profil |
+| **Zusätzliche Wechselrichter-Messwerte** | Optionale Wechselrichtertemperatur, Frequenz und AC-Spannung, soweit verfügbar |
+| **Quelle der PV-Leistung** | Automatisch verwendet `pv2`, sofern geliefert, sonst `pv`. Eines der Cloud-Felder erst nach Vergleich mit der App fest auswählen. Null ist ein gültiger Messwert. Verfügbar für Home und Installer. |
+| **Zeitzone der Anlage** | Bestimmt die Tagesgrenze für Energiewerte und das Datum für Diagrammabrufe. Standard ist die Zeitzone von Home Assistant. Bei Abweichung die lokale Zeitzone der Anlage wählen. |
+| **Historien-Abtastung** | Standardmäßig aus. Die optionalen Historiensensoren können Messwerte alle 10, 15, 30 oder 60 Sekunden veröffentlichen. Siehe die [Recorder-Anleitung](docs/history-sampling-usage.md#deutsch). |
 
 Schreibzugriffe sind standardmäßig deaktiviert. Änderungen lesen zuerst die
 aktuellen Einstellungen, erhalten zugehörige Werte und prüfen das Ergebnis durch
 Rücklesen. Nach einer Änderung die App kontrollieren; gleichzeitige Änderungen
 über App und HA vermeiden.
 
+Die separat freizugebenden [Sleep-/Wake-Buttons](docs/battery-sleep-wake.md)
+prüfen vor dem einmaligen Befehl den Controller frisch und
+bestätigen den Cloud-Befehlsstatus. Ein dauerhafter Ruhezustand wird nicht gemessen.
+Ruhezustand stoppt laut App Energieeingang und -ausgang und kann die Inselversorgung unterbrechen.
+
 - **Reserve-SOC und Entladeschlussstufe sind getrennte Einstellungen.** Siehe
   [Details zu den Schlussstufen](docs/battery-charge-limit.md).
 - **Heizungsfreigabe** erlaubt automatisches Heizen; sie erzwingt kein Heizen
-  und zeigt keine Heizaktivität an. Benannte Lichteffekte werden nicht angeboten.
+  und zeigt keine Heizaktivität an. Der separate Sensor **Batterieheizung aktiv**
+  zeigt den von der Anlage gemeldeten Heizstatus.
   Siehe [Geräteeinstellungen](docs/device-settings.md).
 - **Ausgangsleistung** benötigt ausdrücklich gelieferte Cloud-Grenzen. Ein
   unverfügbarer Regler belegt keinen Gerätedefekt. Die separate zulässige
@@ -127,9 +136,9 @@ Batterie-Entitäten liefern nur mit unterstütztem Speicher sinnvolle Daten.
 Berechnete Tagesenergien können bei Ausfällen Lücken enthalten und sind nicht
 für Abrechnungszwecke geeignet.
 
-## Update auf 0.6.1
+## Update auf 0.6.2
 
-**v0.6.1** installieren und Home Assistant Core neu starten. Bestehende
+**v0.6.2** installieren und Home Assistant Core neu starten. Bestehende
 Konfigurationseinträge, Entitäten und Steuerungsfreigaben behalten. Betatester
 können direkt auf Stable wechseln und Vorabversionen anschließend deaktivieren.
 
@@ -194,8 +203,9 @@ Automationen werden bei geänderten Sensorzuständen nicht automatisch angepasst
 Installierte Integrationsversion, HA-Version sowie Gerät und Firmware prüfen.
 Bei Login-/Verbindungsfehlern unter **Einstellungen → System →
 Protokolle → Home Assistant Core** nach `hoymiles_home.cloud_logging` suchen.
-Warnungen nennen `stage`, `reason` und gegebenenfalls numerische Statuscodes.
-Debug-Logging ist nicht erforderlich. Siehe [Release- und Fehlerhinweise](docs/release-0.6.1.md).
+Diagnosemeldungen nennen `stage`, `reason` und gegebenenfalls numerische
+Statuscodes. Details zu einzelnen Live-Abfragen im
+Debug-Log. Siehe [Release- und Fehlerhinweise](docs/release-0.6.2.md).
 Fehlende Live-Serveradresse und fehlgeschlagener Login können verschiedene
 Ursachen haben. Bei ausbleibenden Messwerten mit der offiziellen App vergleichen.
 Sind beide betroffen, kann eine gemeinsame Geräte-/Cloud-Störung vorliegen;
@@ -208,7 +218,7 @@ bestätigt keinen Zugriff über die Home-API. Unvollständige Cloud-Felder könn
 auch ohne Anfragefehler einzelne Entitäten unverfügbar lassen. Dann die
 betroffenen Entitätsnamen und eine datenschutzgeprüfte Diagnose mitgeben;
 fehlende Messwerte und nicht unterstützte Funktionen werden nicht geraten.
-Siehe [Loginbefunde und Grenzen](docs/login-routing-0.6.1.md).
+Siehe [Änderung der Home-Anmeldung und Fehlerhinweise](docs/release-0.6.2b2.md).
 
 Die Diagnose der betroffenen Integration unter **Geräte & Dienste** herunterladen.
 Version, betroffene Einstellung und den passenden App-Vergleich in einem
@@ -224,6 +234,24 @@ Enthält die Veröffentlichung **hoymiles_home.zip**, dessen Inhalt direkt nach
 Releases den enthaltenen Ordner `custom_components/hoymiles_home` nach
 `<config>/custom_components/` kopieren. Home Assistant neu starten und die
 Integration unter **Geräte & Dienste** hinzufügen.
+
+## Integration entfernen
+
+Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home** den
+Anlageneintrag über das Drei-Punkte-Menü löschen. Home Assistant entfernt die
+zugehörigen Geräte und Entitäten. Vor der Deinstallation der Dateien alle
+Anlageneinträge entfernen und Verweise in Dashboards, Automationen und der
+Recorder-Konfiguration prüfen.
+
+- Im **Marketplace** die Repository-Seite öffnen und **Deinstallieren** wählen. Falls
+  angeboten, entfernt **Löschen und deinstallieren** die restlichen Anlageneinträge
+  und die Dateien in einem Schritt. [Home-Assistant-Anleitung](https://www.home-assistant.io/integrations/marketplace/#uninstalling-a-repository)
+- In **HACS** das Repository öffnen, den Download entfernen und Home Assistant neu starten.
+- Bei **manueller Installation** `<config>/custom_components/hoymiles_home/` entfernen
+  und Home Assistant neu starten.
+
+In der Hoymiles-App ist keine Bereinigung nötig. Zuvor über Home Assistant
+geänderte Geräteeinstellungen bleiben wirksam.
 
 ## Station-ID finden
 
@@ -274,12 +302,14 @@ Die Cloud-API ist undokumentiert und kann sich ändern. Das Projekt ist nicht
 unabhängig geprüft.
 
 [MIT-Lizenz](LICENSE) · [Release-Hinweise](https://github.com/Phil-0805/hoymiles-home-assistant/releases) ·
-[Gerätetestplan](docs/testing-0.5.0.de.md) · [MQTT-Prüfung für v0.7.0](docs/roadmap-0.7.md)
+[Gerätetestplan](docs/testing-0.5.0.de.md) · [Architektur und Entscheidungen (Englisch)](docs/architecture.md) · [MQTT-Prüfung für v0.7.0](docs/roadmap-0.7.md)
 
-## Für v0.6.2 vorgesehen
+## Optionale Historien-Abtastung
 
 Optionale History-Abtastung für schnell wechselnde Sensoren wird in
 [Issue #51](https://github.com/Phil-0805/hoymiles-home-assistant/issues/51) verfolgt.
-Ziel sind weiterhin reaktionsschnelle Live-Werte bei einer untersuchten Lösung
-für weniger Historieneinträge. Die Funktion ist in v0.6.1 nicht enthalten.
-MQTT bleibt eine getrennte Untersuchung für [v0.7.0](docs/roadmap-0.7.md).
+Historiensensoren veröffentlichen Stichproben im gewählten Intervall.
+Live-Sensoren aktualisieren sich weiterhin bei neuen Messwerten. Um weniger
+Daten zu speichern, schließe die zugehörigen Live-Sensoren im Recorder aus
+und verwende die Historiensensoren für Verlaufsgrafiken. Siehe die
+[Recorder-Anleitung](docs/history-sampling-usage.md#deutsch).

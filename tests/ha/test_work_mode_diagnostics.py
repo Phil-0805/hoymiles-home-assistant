@@ -12,9 +12,23 @@ from custom_components.hoymiles_home.errors import HoymilesConnectionError
 SECRET = "PRIVATE_ACCOUNT_PLAN_ID_SCHEDULE_TOKEN"
 
 
-@pytest.mark.parametrize("tou", [None, {}, {"mode": 2}, {"mode": 3}, {"mode": 4}, {"mode": 5},
-    {"mode": SECRET}, {"mode": True}, {"mode": 2, "k_2": {"id": SECRET, "week": [SECRET]}}])
-async def test_invalid_top_level_mode_logs_shape_without_schedule_and_keeps_rejection(tou, caplog):
+@pytest.mark.parametrize(
+    "tou",
+    [
+        None,
+        {},
+        {"mode": 2},
+        {"mode": 3},
+        {"mode": 4},
+        {"mode": 5},
+        {"mode": SECRET},
+        {"mode": True},
+        {"mode": 2, "k_2": {"id": SECRET, "week": [SECRET]}},
+    ],
+)
+async def test_invalid_top_level_mode_logs_shape_without_schedule_and_keeps_rejection(
+    tou, caplog
+):
     raw = {"code": 0, "data": {"mode": SECRET, "k_3": tou, SECRET: SECRET}}
     before = deepcopy(raw)
     api = HoymilesHomeClient(MagicMock(), SECRET, SECRET)
@@ -36,21 +50,39 @@ async def test_invalid_top_level_mode_logs_shape_without_schedule_and_keeps_reje
 
 @pytest.mark.parametrize("mode", [1, 2, 3, 4, 5, 1000000, SECRET, True, 3.0, "3"])
 def test_only_known_mode_numbers_are_exported(mode):
-    summary = work_mode_response_summary({"code": SECRET, "data": {
-        "mode": mode, "k_3": {"mode": mode, "id": SECRET, "week": [SECRET]},
-        "soc_l": SECRET, "soc_h": SECRET, SECRET: SECRET,
-    }})
+    summary = work_mode_response_summary(
+        {
+            "code": SECRET,
+            "data": {
+                "mode": mode,
+                "k_3": {"mode": mode, "id": SECRET, "week": [SECRET]},
+                "soc_l": SECRET,
+                "soc_h": SECRET,
+                SECRET: SECRET,
+            },
+        }
+    )
     assert SECRET not in summary
-    assert f"app_mode={mode}" in summary if type(mode) is int and mode in (2, 3) else "app_mode=unavailable" in summary
+    assert (
+        f"app_mode={mode}" in summary
+        if type(mode) is int and mode in (2, 3)
+        else "app_mode=unavailable" in summary
+    )
     assert "1000000" not in summary
 
 
 async def test_valid_tou_keeps_normal_read_result_without_warning(caplog):
     api = HoymilesHomeClient(MagicMock(), SECRET, SECRET)
     api._json = AsyncMock(return_value={"status": 0, "data": "synthetic-job"})
-    api._async_poll_station_setting_job = AsyncMock(return_value={"code": 0, "data": {
-        "mode": 3, "k_3": {"mode": 1},
-    }})
+    api._async_poll_station_setting_job = AsyncMock(
+        return_value={
+            "code": 0,
+            "data": {
+                "mode": 3,
+                "k_3": {"mode": 1},
+            },
+        }
+    )
     result = await api._async_work_mode_settings(123)
     assert result["mode"] == 8
     assert result["reserve_soc_verified"] is False

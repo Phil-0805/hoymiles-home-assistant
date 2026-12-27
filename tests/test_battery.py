@@ -58,7 +58,7 @@ class TestBatterySettings(unittest.TestCase):
 
     def test_confirms_delayed_work_mode_write(self):
         settings = battery.parse_work_mode_settings(
-            {"code": 0, "data": {"mode": 2, "k_2": {"soc_l": 12}}}
+            {"code": 0, "data": {"mode": 2, "k_2": {"soc_l": 12, "soc_h": 100}}}
         )
         self.assertTrue(
             battery.battery_settings_confirmed(
@@ -72,6 +72,18 @@ class TestBatterySettings(unittest.TestCase):
                 settings,
                 1,
                 {"reserve_soc": 15, "soc_l": 15, "soc_h": 100},
+            )
+        )
+
+    def test_missing_upper_soc_cannot_confirm_delayed_work_mode_write(self):
+        settings = battery.parse_work_mode_settings(
+            {"code": 0, "data": {"mode": 2, "k_2": {"soc_l": 12}}}
+        )
+        self.assertFalse(
+            battery.battery_settings_confirmed(
+                settings,
+                1,
+                {"reserve_soc": 12, "soc_l": 12, "soc_h": 100},
             )
         )
 
@@ -92,10 +104,20 @@ class TestBatterySettings(unittest.TestCase):
         self.assertIsNone(battery.confirmed_reserve_soc(candidates, 1))
 
     def test_does_not_trust_bare_bms_reserve_soc(self):
-        candidates = battery.reserve_soc_candidates(
-            {"bms_data": {"reserve_soc": 30}}
-        )
+        candidates = battery.reserve_soc_candidates({"bms_data": {"reserve_soc": 30}})
         self.assertIsNone(battery.confirmed_reserve_soc(candidates, 1))
+
+    def test_reads_mode_scoped_soc_evidence_nested_in_a_list(self):
+        payload = {"plans": [{"k_1": {"reserve_soc": 12, "soc_l": 11}}]}
+        candidates = battery.reserve_soc_candidates(payload)
+        self.assertEqual(battery.confirmed_reserve_soc(candidates, 1), 12)
+        self.assertEqual(
+            battery.soc_setting_candidates(payload),
+            [
+                {"path": "plans[0].k_1.reserve_soc", "value": 12},
+                {"path": "plans[0].k_1.soc_l", "value": 11},
+            ],
+        )
 
     def test_reports_all_soc_named_settings_for_diagnostics(self):
         self.assertEqual(
@@ -124,7 +146,7 @@ class TestBatterySettings(unittest.TestCase):
                         "type": 12,
                         "sn": "BAT-A",
                         "dtu_sn": "BAT-A",
-                    }
+                    },
                 ],
             }
         ]

@@ -15,9 +15,7 @@ def integrate_positive_energy(
 ) -> float:
     """Integrate a positive power measurement using the trapezoidal rule."""
     hours = elapsed_seconds / 3600
-    return energy_wh + (
-        max(previous_power, 0.0) + max(current_power, 0.0)
-    ) / 2 * hours
+    return energy_wh + (max(previous_power, 0.0) + max(current_power, 0.0)) / 2 * hours
 
 
 def split_battery_power(

@@ -11,23 +11,35 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("notify_issues", ROOT / "scripts/notify_issues.py")
+SPEC = importlib.util.spec_from_file_location(
+    "notify_issues", ROOT / "scripts/notify_issues.py"
+)
 notify = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(notify)
 
 # Reserved .invalid namespace and deliberately synthetic credentials only.
-SECRETS = {"NTFY_URL": "https://notify.invalid/", "NTFY_TOKEN": "synthetic-token",
-           "NTFY_TOPIC": "synthetic-topic"}
+SECRETS = {
+    "NTFY_URL": "https://notify.invalid/",
+    "NTFY_TOKEN": "synthetic-token",
+    "NTFY_TOPIC": "synthetic-topic",
+}
 
 
 def event(action="opened"):
-    return {"repository": {"full_name": notify.REPOSITORY}, "action": action,
-            "sender": {"login": "contributor"},
-            "issue": {"number": 42, "title": "Synthetic issue", "body": "Details",
-                      "state": "closed", "created_at": "2020-01-01T00:00:00Z"},
-            "comment": {"id": 123, "body": "Synthetic comment"}}
+    return {
+        "repository": {"full_name": notify.REPOSITORY},
+        "action": action,
+        "sender": {"login": "contributor"},
+        "issue": {
+            "number": 42,
+            "title": "Synthetic issue",
+            "body": "Details",
+            "state": "closed",
+            "created_at": "2020-01-01T00:00:00Z",
+        },
+        "comment": {"id": 123, "body": "Synthetic comment"},
+    }
 
 
 class TestIssueNotifications(unittest.TestCase):
@@ -42,10 +54,17 @@ class TestIssueNotifications(unittest.TestCase):
     def run_main(self, payload=None, name="issues", secrets=None, **overrides):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "event.json"
-            path.write_text(json.dumps(event() if payload is None else payload), encoding="utf-8")
-            env = {"GITHUB_EVENT_PATH": str(path), "GITHUB_EVENT_NAME": name,
-                   "GITHUB_REPOSITORY": notify.REPOSITORY, "GITHUB_REF": "refs/heads/main",
-                   **(SECRETS if secrets is None else secrets), **overrides}
+            path.write_text(
+                json.dumps(event() if payload is None else payload), encoding="utf-8"
+            )
+            env = {
+                "GITHUB_EVENT_PATH": str(path),
+                "GITHUB_EVENT_NAME": name,
+                "GITHUB_REPOSITORY": notify.REPOSITORY,
+                "GITHUB_REF": "refs/heads/main",
+                **(SECRETS if secrets is None else secrets),
+                **overrides,
+            }
             output = io.StringIO()
             with redirect_stdout(output), redirect_stderr(output):
                 result = notify.main(env)
@@ -60,7 +79,9 @@ class TestIssueNotifications(unittest.TestCase):
     def test_comment_on_old_closed_issue(self):
         message = notify.notification("issue_comment", event("created"))
         self.assertIn("Neuer Issue-Kommentar", message["title"])
-        self.assertEqual(message["click"], notify.REPOSITORY_URL + "/issues/42#issuecomment-123")
+        self.assertEqual(
+            message["click"], notify.REPOSITORY_URL + "/issues/42#issuecomment-123"
+        )
         self.assertIn("Synthetic comment", message["message"])
 
     def test_owner_issue_and_comment_skipped_without_secrets(self):
@@ -69,8 +90,10 @@ class TestIssueNotifications(unittest.TestCase):
                 with self.subTest(name=name, owner=owner):
                     payload = event(action)
                     payload["sender"]["login"] = owner
-                    self.assertEqual(self.run_main(payload, name, secrets={}),
-                                     (0, "Notification skipped.\n"))
+                    self.assertEqual(
+                        self.run_main(payload, name, secrets={}),
+                        (0, "Notification skipped.\n"),
+                    )
         self.factory.assert_not_called()
 
     def test_other_people_commenting_on_owner_issue_are_not_suppressed(self):
@@ -94,10 +117,28 @@ class TestIssueNotifications(unittest.TestCase):
         self.factory.assert_not_called()
 
     def test_only_two_automatic_event_action_pairs(self):
-        for name in ("issues", "issue_comment", "pull_request", "pull_request_target",
-                     "pull_request_review", "pull_request_review_comment", "push"):
-            for action in ("opened", "created", "edited", "deleted", "closed", "reopened", "submitted"):
-                if (name, action) in (("issues", "opened"), ("issue_comment", "created")):
+        for name in (
+            "issues",
+            "issue_comment",
+            "pull_request",
+            "pull_request_target",
+            "pull_request_review",
+            "pull_request_review_comment",
+            "push",
+        ):
+            for action in (
+                "opened",
+                "created",
+                "edited",
+                "deleted",
+                "closed",
+                "reopened",
+                "submitted",
+            ):
+                if (name, action) in (
+                    ("issues", "opened"),
+                    ("issue_comment", "created"),
+                ):
                     continue
                 with self.subTest(name=name, action=action):
                     self.assertIsNone(notify.notification(name, event(action)))
@@ -116,33 +157,56 @@ class TestIssueNotifications(unittest.TestCase):
 
     def test_invalid_configuration(self):
         invalid = {
-            "NTFY_URL": ["http://notify.invalid", "https://user:pass@notify.invalid/",
-                         "https://notify.invalid/topic", "https://notify.invalid/?a=b",
-                         "https://notify.invalid/#fragment", "https://notify.invalid/?",
-                         "https://notify.invalid/#", "https://notify.invalid:8443/",
-                         "https://notify.invalid:bad/", "https:///", "https://notify.invalid/\r\nX: y",
-                         " https://notify.invalid/", "https://notify.invalid\\other/",
-                         "https://notify%2einvalid/"],
-            "NTFY_TOKEN": ["secret\r\nX: injected", "secret\n", "secret token", "x" * 4097],
+            "NTFY_URL": [
+                "http://notify.invalid",
+                "https://user:pass@notify.invalid/",
+                "https://notify.invalid/topic",
+                "https://notify.invalid/?a=b",
+                "https://notify.invalid/#fragment",
+                "https://notify.invalid/?",
+                "https://notify.invalid/#",
+                "https://notify.invalid:8443/",
+                "https://notify.invalid:bad/",
+                "https:///",
+                "https://notify.invalid/\r\nX: y",
+                " https://notify.invalid/",
+                "https://notify.invalid\\other/",
+                "https://notify%2einvalid/",
+            ],
+            "NTFY_TOKEN": [
+                "secret\r\nX: injected",
+                "secret\n",
+                "secret token",
+                "x" * 4097,
+            ],
             "NTFY_TOPIC": ["x\r\nX: y", "../other", "with space", "x" * 65],
         }
         for key, values in invalid.items():
             for value in values:
                 with self.subTest(key=key, index=values.index(value)):
-                    self.assertEqual(self.run_main(secrets={**SECRETS, key: value})[0], 1)
+                    self.assertEqual(
+                        self.run_main(secrets={**SECRETS, key: value})[0], 1
+                    )
         self.factory.assert_not_called()
 
     def test_json_serialization_and_no_header_injection(self):
         payload = event("created")
-        malicious = '"\\\r\nAuthorization: injected\n$(touch /tmp/never) `false` ä 😀 ::error::'
+        malicious = (
+            '"\\\r\nAuthorization: injected\n$(touch /tmp/never) `false` ä 😀 ::error::'
+        )
         payload["issue"]["title"] = malicious
         payload["sender"]["login"] = malicious
         payload["comment"]["body"] = malicious
         self.assertEqual(self.run_main(payload, "issue_comment")[0], 0)
         request = self.connection.request.call_args
         self.assertEqual(request.args, ("POST", "/"))
-        self.assertEqual(request.kwargs["headers"], {
-            "Content-Type": "application/json", "Authorization": "Bearer synthetic-token"})
+        self.assertEqual(
+            request.kwargs["headers"],
+            {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer synthetic-token",
+            },
+        )
         body = json.loads(request.kwargs["body"])
         self.assertIn("$(touch /tmp/never)", body["message"])
         self.assertIn("ä 😀", body["message"])
@@ -151,8 +215,11 @@ class TestIssueNotifications(unittest.TestCase):
 
     def test_message_size_is_bounded_even_for_non_ascii(self):
         payload = event("created")
-        for mapping, key in ((payload["sender"], "login"), (payload["issue"], "title"),
-                             (payload["comment"], "body")):
+        for mapping, key in (
+            (payload["sender"], "login"),
+            (payload["issue"], "title"),
+            (payload["comment"], "body"),
+        ):
             mapping[key] = "😀" * 10000
         self.assertEqual(self.run_main(payload, "issue_comment")[0], 0)
         body = self.connection.request.call_args.kwargs["body"]
@@ -163,8 +230,10 @@ class TestIssueNotifications(unittest.TestCase):
         payload = event("created")
         payload["issue"]["html_url"] = "https://untrusted.invalid/"
         payload["comment"]["html_url"] = "https://untrusted.invalid/"
-        self.assertEqual(notify.notification("issue_comment", payload)["click"],
-                         notify.REPOSITORY_URL + "/issues/42#issuecomment-123")
+        self.assertEqual(
+            notify.notification("issue_comment", payload)["click"],
+            notify.REPOSITORY_URL + "/issues/42#issuecomment-123",
+        )
 
     def test_invalid_numeric_link_identifiers(self):
         for value in (True, False, 0, -1, 1.5, "42", "1\nX: y", 2**63):
@@ -203,13 +272,22 @@ class TestIssueNotifications(unittest.TestCase):
         self.connection.close.assert_called_once()
 
     def test_exceptions_never_leak_to_stdout_or_stderr(self):
-        for method in (self.connection.request, self.connection.getresponse,
-                       self.connection.close, self.factory):
-            method.side_effect = RuntimeError(" ".join(SECRETS.values()) + " Authorization: private")
+        for method in (
+            self.connection.request,
+            self.connection.getresponse,
+            self.connection.close,
+            self.factory,
+        ):
+            method.side_effect = RuntimeError(
+                " ".join(SECRETS.values()) + " Authorization: private"
+            )
             with self.subTest(method=method._mock_name):
                 result, output = self.run_main()
                 self.assertEqual(result, 1)
-                self.assertEqual(output, "Notification failed; check configuration and service availability.\n")
+                self.assertEqual(
+                    output,
+                    "Notification failed; check configuration and service availability.\n",
+                )
                 for secret in SECRETS.values():
                     self.assertNotIn(secret, output)
             method.side_effect = None
@@ -219,8 +297,10 @@ class TestIssueNotifications(unittest.TestCase):
         self.assertEqual((result, output), (0, "Notification sent.\n"))
 
     def test_wrong_repository_or_dispatch_branch_cannot_send(self):
-        for overrides in ({"GITHUB_REPOSITORY": "someone/other"},
-                          {"GITHUB_REF": "refs/heads/untrusted"}):
+        for overrides in (
+            {"GITHUB_REPOSITORY": "someone/other"},
+            {"GITHUB_REF": "refs/heads/untrusted"},
+        ):
             self.assertEqual(self.run_main(name="workflow_dispatch", **overrides)[0], 1)
         payload = event()
         payload["repository"]["full_name"] = "someone/other"
@@ -228,8 +308,14 @@ class TestIssueNotifications(unittest.TestCase):
         self.factory.assert_not_called()
 
     def test_malformed_payloads_fail_neutrally(self):
-        for payload in ({}, [], None, {"repository": {}},
-                        {**event(), "issue": None}, {**event(), "sender": {"login": None}}):
+        for payload in (
+            {},
+            [],
+            None,
+            {"repository": {}},
+            {**event(), "issue": None},
+            {**event(), "sender": {"login": None}},
+        ):
             if payload is None:
                 payload = {**event(), "issue": {"number": True}}
             with self.subTest(payload_type=type(payload).__name__):

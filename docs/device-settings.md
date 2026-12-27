@@ -1,9 +1,10 @@
-# Battery heating, light and display (v0.5.2b2 beta)
+# Battery heating, light and display
 
-These controls are included in v0.5.2b2. Tests use synthetic responses; actual device confirmation
-is still needed before claiming support for a particular firmware/model.
+These controls were introduced in v0.5.2b2. The maintainer and a tester
+confirmed light and display operation on their installations. Available
+settings depend on the controller and firmware.
 
-Enable **Allow device controls (heating, light and display; beta)** in the
+Enable **Allow device controls (heating, light and display)** in the
 integration options. This permission is separate from battery mode/SOC controls,
 defaults to off and adds no requests while off. Enabling it creates:
 
@@ -20,13 +21,16 @@ Settings are read every 30 minutes using the existing shared account request
 budget. Failed or unsupported settings do not prevent ordinary telemetry from
 working. Settings older than 60 minutes become unavailable. Light/display
 controls require exactly one explicitly identified AC battery controller in
-the station's device tree. Multiple controllers are not selected arbitrarily.
+the station's device tree. The controller must appear on a device topology path
+with a valid address and consistent station identity.
 The manufacturer web UI suppresses strip settings for serial prefixes 2805 and
 2806; this integration follows that restriction while retaining display support.
 Missing strip fields also disable strip controls.
 
 Each change takes a fresh snapshot under a lock, preserves other returned
 light/display fields, sends one write and verifies the entire result by readback.
+The transport checks permission and target again after acquiring the account
+budget. Readback is bound to the same target.
 No optimistic state or automatic repeat write is used. Readback can be attempted
 up to three times, three seconds apart. Avoid simultaneous app changes. A failed
 confirmation can mean that the cloud did not confirm a write that already
@@ -58,14 +62,48 @@ Heating uses the manufacturer's `data.sid` station envelope. Light/display reads
 use top-level `sid`, `dev_sn` and `dtu_sn`; writes put `sid` inside the complete
 settings data. Existing station action-83 battery mode/SOC transport is unchanged.
 
-## Beta device check
+## Live battery heating activity in v0.6.2b13
 
-After installing v0.5.2b2 and restarting Home Assistant, enable the new
-option and compare the controls with the app. Change one setting at a time,
+The S-Miles Home Android station overview shows its heating icon and status
+message when the live response has top-level `bhs = 1` and `con = 1`.
+`MainHomeSystemChildBmsV8Fragment.W0` resolves the selected station's live
+URI using `/pvmc/api/0/station/get_sd_uri_c`. Its `V0` method posts
+`{sid, m: 0}` to that URI, and `s0` reads the fields from the response data
+and updates the heating icon and description. Home Assistant already uses
+this live request for the Home profile.
+
+The station binary sensor interprets an explicit 1 as active and 0 as
+inactive, including short decimal strings. The sensor is created when a
+valid connected reading first arrives. Missing or unsupported values and
+offline samples make an existing sensor unavailable. It reports station-level
+activity, uses the regular live refresh, and is independent of action 1518
+and the heating permission switch. The Home profile is the verified app path
+for this packet. A simultaneous Home Assistant and app comparison on the
+HB4020X is pending. [Discussion #74](https://github.com/Phil-0805/hoymiles-home-assistant/discussions/74#discussioncomment-20415616)
+
+Static inspection on 2026-12-15 used the manufacturer's public web entry and
+its loaded `index-CBug6MYj.js` (SHA-256
+`d96e4253c806956399a4055baf0858d09acfe1806ccc5fbac88a8732d2458438`) and
+`index-CqGXhLb8.js` plant overview (SHA-256
+`5988dc9a4cb04cdcdb7169b9365f4445bbe6b8c460f03ecf478302ef8caf3693`).
+The heating status mapping comes from Android. [Hoymiles web client](https://global.hoymiles.com/website/)
+
+The archived Android app from the APKPure mirror was `com.hm.balcony`
+V3.0.1 (2026120400), confirmed from the XAPK and base APK manifests. The
+mirror's signing identity was not independently verified. The app was inspected
+without installation or execution. The XAPK SHA-256 was
+`c143bbbe1b801bc7f5faee3793b0ed957b58c9ff5203c8ee3c20dd0bc66c3c5f`
+and the base APK SHA-256 was
+`6724ffd097494bbef8e38b9dfaa7578e1dfac48bfbcd5a94e56e69dae76c0a2d`.
+[APKPure mirror](https://apkpure.net/s-miles-balcony/com.hm.balcony/download)
+
+## Device check
+
+Enable the option and compare the controls with the app. Change one setting at a time,
 confirm it in the app, refresh HA, and restore the previous value. Check both
 light and display delays in seconds. Heating may stay physically inactive after
 permission is enabled because the device decides when warming is needed.
-Record beta/HA version, model, firmware and observed behaviour when reporting
+Record integration and Home Assistant versions, model, firmware and observed behaviour when reporting
 results; omit credentials, controller addresses and unredacted screenshots.
 
 ## Development for b4: unavailable settings
@@ -132,3 +170,11 @@ action-84/1532 output control; no values or automation calls are redirected.
 Dashboards or automations explicitly referencing the retired sensor need manual
 adjustment. This local change is planned for v0.6.0b1 instead of the previously
 discussed b10; the prerelease has not yet been published.
+
+## v0.6.2b7: separate AC battery sleep/wake permission
+
+[Sleep/wake buttons](battery-sleep-wake.md) have their own permission, disabled
+by default. Existing heating/display or battery-control opt-ins do not authorize
+these commands. There is no new periodic read or inferred sleep-state sensor.
+The app warns that sleep stops energy input/output, including off-grid supply.
+Included in v0.6.2b7; device confirmation remains pending.

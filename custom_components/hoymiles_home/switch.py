@@ -2,12 +2,15 @@
 
 from homeassistant.components.switch import SwitchEntity
 
-from .const import DOMAIN
+from .coordinator import HoymilesConfigEntry
 from .device_settings_entity import DeviceSettingsEntity
 
+# The settings manager serializes writes to the heating permission.
+PARALLEL_UPDATES = 0
 
-async def async_setup_entry(hass, entry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+
+async def async_setup_entry(hass, entry: HoymilesConfigEntry, async_add_entities):
+    coordinator = entry.runtime_data
     if coordinator.device_controls:
         async_add_entities([HoymilesHeatingPermissionSwitch(coordinator, entry)])
 

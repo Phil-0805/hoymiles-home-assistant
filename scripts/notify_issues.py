@@ -9,7 +9,6 @@ import ssl
 import unicodedata
 from urllib.parse import urlsplit
 
-
 REPOSITORY = "Phil-0805/hoymiles-home-assistant"
 OWNER = "phil-0805"
 REPOSITORY_URL = "https://github.com/" + REPOSITORY
@@ -19,8 +18,10 @@ def text(value, limit):
     """Bound untrusted plain text and remove control/format characters."""
     if not isinstance(value, str):
         raise ValueError
-    value = "".join(" " if unicodedata.category(c).startswith("C") else c
-                    for c in value[:limit * 4])
+    value = "".join(
+        " " if unicodedata.category(c).startswith("C") else c
+        for c in value[: limit * 4]
+    )
     return " ".join(value.split())[:limit]
 
 
@@ -35,11 +36,14 @@ def notification(event_name, event):
     if event["repository"]["full_name"] != REPOSITORY:
         raise ValueError
     if event_name == "workflow_dispatch":
-        return {"title": "GitHub: Testbenachrichtigung",
-                "message": "Der manuelle ntfy-Test war erfolgreich.",
-                "click": REPOSITORY_URL}
+        return {
+            "title": "GitHub: Testbenachrichtigung",
+            "message": "Der manuelle ntfy-Test war erfolgreich.",
+            "click": REPOSITORY_URL,
+        }
     if (event_name, event.get("action")) not in {
-        ("issues", "opened"), ("issue_comment", "created")
+        ("issues", "opened"),
+        ("issue_comment", "created"),
     }:
         return None
     if event["sender"]["login"].casefold() == OWNER:
@@ -59,42 +63,64 @@ def notification(event_name, event):
         comment = event["comment"]
         link += f"#issuecomment-{positive_integer(comment['id'])}"
         body = text(comment["body"], 600)
-    return {"title": f"GitHub: {label} #{number}",
-            "message": f"{actor}: {title}\n\n{body}", "click": link}
+    return {
+        "title": f"GitHub: {label} #{number}",
+        "message": f"{actor}: {title}\n\n{body}",
+        "click": link,
+    }
 
 
 def configuration(env):
     """Validate secrets without including their values in errors."""
-    url, token, topic = (env.get(name, "") for name in
-                         ("NTFY_URL", "NTFY_TOKEN", "NTFY_TOPIC"))
+    url, token, topic = (
+        env.get(name, "") for name in ("NTFY_URL", "NTFY_TOKEN", "NTFY_TOPIC")
+    )
     if not all((url, token, topic)):
         raise ValueError
-    if (len(url) > 2048 or any(ord(c) <= 32 or ord(c) >= 127 for c in url)
-            or any(c in url for c in "\\%?#")):
+    if (
+        len(url) > 2048
+        or any(ord(c) <= 32 or ord(c) >= 127 for c in url)
+        or any(c in url for c in "\\%?#")
+    ):
         raise ValueError
     parts = urlsplit(url)
-    if (parts.scheme != "https" or not parts.hostname or parts.username is not None
-            or parts.password is not None or parts.path not in ("", "/")
-            or parts.port not in (None, 443)):
+    if (
+        parts.scheme != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.path not in ("", "/")
+        or parts.port not in (None, 443)
+    ):
         raise ValueError
-    if (not 1 <= len(token) <= 4096
-            or any(not 33 <= ord(c) <= 126 for c in token)
-            or re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic) is None):
+    if (
+        not 1 <= len(token) <= 4096
+        or any(not 33 <= ord(c) <= 126 for c in token)
+        or re.fullmatch(r"[A-Za-z0-9_-]{1,64}", topic) is None
+    ):
         raise ValueError
     return parts.hostname, token, topic
 
 
 def send(message, env):
     host, token, topic = configuration(env)
-    payload = json.dumps({**message, "topic": topic}, ensure_ascii=False).encode("utf-8")
+    payload = json.dumps({**message, "topic": topic}, ensure_ascii=False).encode(
+        "utf-8"
+    )
     # HTTPSConnection neither follows redirects nor uses environment proxies.
     connection = http.client.HTTPSConnection(
-        host, port=443, timeout=15, context=ssl.create_default_context())
+        host, port=443, timeout=15, context=ssl.create_default_context()
+    )
     try:
-        connection.request("POST", "/", body=payload, headers={
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + token,
-        })
+        connection.request(
+            "POST",
+            "/",
+            body=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + token,
+            },
+        )
         response = connection.getresponse()
         # Never read/log the response body or a redirect Location header.
         if not 200 <= response.status < 300:
@@ -106,8 +132,10 @@ def send(message, env):
 def main(env=None):
     env = os.environ if env is None else env
     try:
-        if (env.get("GITHUB_REPOSITORY") != REPOSITORY
-                or env.get("GITHUB_REF") != "refs/heads/main"):
+        if (
+            env.get("GITHUB_REPOSITORY") != REPOSITORY
+            or env.get("GITHUB_REF") != "refs/heads/main"
+        ):
             raise ValueError
         # Bound file reads, including in local invocations with synthetic data.
         with Path(env["GITHUB_EVENT_PATH"]).open("rb") as stream:
