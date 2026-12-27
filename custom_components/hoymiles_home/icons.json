@@ -1,0 +1,22 @@
+{
+  "entity": {
+    "button": {
+      "battery_sleep": {"default": "mdi:power-sleep"},
+      "battery_wake": {"default": "mdi:power-on"},
+      "refresh_battery_settings": {"default": "mdi:refresh"},
+      "refresh_device_settings": {"default": "mdi:refresh"},
+      "refresh_battery_cutoffs": {"default": "mdi:refresh"},
+      "refresh_output_power": {"default": "mdi:refresh"}
+    },
+    "light": {
+      "battery_indicator": {"default": "mdi:led-strip-variant"}
+    },
+    "number": {
+      "output_power_limit": {"default": "mdi:lightning-bolt"},
+      "output_power_limit_percent": {"default": "mdi:lightning-bolt"}
+    },
+    "switch": {
+      "battery_heating": {"default": "mdi:radiator"}
+    }
+  }
+}

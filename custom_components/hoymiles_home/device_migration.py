@@ -1,11 +1,22 @@
-"""Migrate temperature devices and remove exact obsolete setting entities."""
+"""Maintain registry identities and remove confirmed obsolete devices."""
 
+from __future__ import annotations
+
+import asyncio
 import re
+from typing import TYPE_CHECKING
 
-from homeassistant.core import callback
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
+from .api import microinverters
 from .const import CONF_STATION_ID, DOMAIN
+from .errors import HoymilesError
+from .inverter import pv_only_topology
+
+if TYPE_CHECKING:
+    from .coordinator import HoymilesConfigEntry
 
 
 @callback
@@ -71,6 +82,66 @@ def _all_devices(registry):
         registry.async_get(item) if isinstance(item, str) else item
         for item in registry.devices
     ]
+
+
+async def async_can_remove_inverter(
+    hass: HomeAssistant, entry: HoymilesConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Require two valid tree snapshots and restrict removal to this entry's leaf."""
+    if (
+        entry.state is not ConfigEntryState.LOADED
+        or not _owned_device(device, entry.entry_id)
+        or device.connections
+        or len(device.identifiers) != 1
+    ):
+        return False
+    domain, identifier = next(iter(device.identifiers))
+    match = re.fullmatch(r"inverter_([1-9][0-9]{0,19})", identifier)
+    if domain != DOMAIN or match is None:
+        return False
+    coordinator = entry.runtime_data
+    station_id = entry.data[CONF_STATION_ID]
+    inverter_id = int(match[1])
+    tree = coordinator.device_tree
+    if (
+        not coordinator.controls_active
+        or coordinator.station_id != station_id
+        or not pv_only_topology(tree, station_id=station_id)
+        or any(inverter["id"] == inverter_id for inverter in coordinator.inverters)
+        or any(inverter["id"] == inverter_id for inverter in microinverters(tree))
+    ):
+        return False
+    devices = dr.async_get(hass)
+    expected_parent = (DOMAIN, f"station_{station_id}")
+    parent = devices.async_get(device.via_device_id) if device.via_device_id else None
+    if parent is None or expected_parent not in parent.identifiers:
+        return False
+    try:
+        async with asyncio.timeout(12):
+            fresh = await coordinator.client.async_device_tree(station_id)
+    except (HoymilesError, TimeoutError):
+        return False
+    return (
+        entry.state is ConfigEntryState.LOADED
+        and getattr(entry, "runtime_data", None) is coordinator
+        and coordinator.controls_active
+        and coordinator.station_id == station_id
+        and coordinator.device_tree is tree
+        and devices.async_get(device.id) is device
+        and pv_only_topology(fresh, station_id=station_id)
+        and all(inverter["id"] != inverter_id for inverter in microinverters(fresh))
+        and not any(child.via_device_id == device.id for child in _all_devices(devices))
+        and not any(
+            child.parent_device_id == device.id
+            for child in getattr(devices, "child_devices", ())
+        )
+        and all(
+            entity.config_entry_id == entry.entry_id and entity.platform == DOMAIN
+            for entity in er.async_entries_for_device(
+                er.async_get(hass), device.id, include_disabled_entities=True
+            )
+        )
+    )
 
 
 @callback

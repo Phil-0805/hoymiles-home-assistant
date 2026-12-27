@@ -14,6 +14,20 @@
           "client_profile": "Kontotyp"
         }
       },
+      "reconfigure": {
+        "title": "Hoymiles-Konto neu konfigurieren",
+        "description": "Verwende ein Konto, das diese Anlage bereits öffnen kann. Stations-ID, bestehende Entitäten und Verlauf bleiben erhalten. Welche Entitäten verfügbar sind, hängt vom gewählten Kontotyp ab.",
+        "data": {
+          "username": "E-Mail",
+          "password": "Passwort",
+          "client_profile": "Kontotyp"
+        },
+        "data_description": {
+          "username": "Gib die E-Mail-Adresse ein, mit der du dich in der gewählten Hoymiles-App anmeldest.",
+          "password": "Gib das aktuelle Passwort dieses Kontos ein.",
+          "client_profile": "Wähle die App, mit der du diese Anlage bereits öffnen kannst."
+        }
+      },
       "user": {
         "title": "Mit S-Miles Home verbinden",
         "description": "Mit dem Kontotyp deiner offiziellen App anmelden: S-Miles Home, S-Miles Installer oder S-Miles Enduser. Installer und Enduser sind experimentell und unterstützen nur Messwerte; keine Steuerungen oder zusätzlichen Gerätedaten.",
@@ -65,7 +79,14 @@
       "already_in_progress": "Diese Anlage wird gerade bereits eingerichtet."
     }
   },
+  "issues": {
+    "home_app_required": {
+      "title": "Kontotyp S-Miles Home auswählen",
+      "description": "Hoymiles verlangt für dieses Konto ausdrücklich die App S-Miles Home. Prüfe, ob sich die Anlage in S-Miles Home öffnen lässt. Öffne danach unter Einstellungen → Geräte & Dienste das Menü des Integrationseintrags, wähle Neu konfigurieren und stelle den Kontotyp auf S-Miles Home."
+    }
+  },
   "exceptions": {
+    "home_app_required": {"message": "Hoymiles verlangt für dieses Konto S-Miles Home."},
     "device_settings_refresh_failed": {"message": "Ein Teil der angeforderten Einstellungen konnte nicht aktualisiert werden. Prüfe den Anlagenstatus in der Hoymiles-App."},
     "invalid_reserve_soc": {"message": "Gib für die Reserve einen ganzzahligen Prozentwert von 10 bis 100 ein."},
     "invalid_device_setting_value": {"message": "Gib eine ganze Zahl im angezeigten Bereich ein."},

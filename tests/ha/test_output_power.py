@@ -18,7 +18,7 @@ from custom_components.hoymiles_home.const import (
 )
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
 from custom_components.hoymiles_home.diagnostics import _output_power_diagnostics
-from custom_components.hoymiles_home.errors import HoymilesConnectionError
+from custom_components.hoymiles_home.errors import HoymilesConnectionError, HoymilesSettingsError
 from custom_components.hoymiles_home.number import (
     HoymilesHiFlowOutputPowerNumber,
     HoymilesOutputPowerNumber,
@@ -134,6 +134,64 @@ async def test_hiflow_rechecks_percentage_capability_before_writing(hass):
         ]
     finally:
         await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [('{"power_limit":"80"}', 80), ({"power_limit": True}, None)],
+)
+async def test_hiflow_validates_station_config_response(config, expected):
+    api = HoymilesHomeClient(None, "synthetic@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock(side_effect=[
+        {"status": 0, "data": {"fm": {"pcl": 1}}},
+        {"status": 0, "data": {"id": 123, "config": config}},
+    ])
+    if expected is None:
+        with pytest.raises(HoymilesSettingsError, match="Invalid percentage output limit"):
+            await api.async_hiflow_output_settings(123)
+    else:
+        assert (await api.async_hiflow_output_settings(123))["values"] == {"total": expected}
+    assert api._json.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("job_id", "status", "reason"),
+    [
+        ("invalid\n", None, "invalid_command_id"),
+        ("synthetic-job", [], "invalid status"),
+        ("synthetic-job", {"code": 1}, "command_failed"),
+    ],
+)
+async def test_hiflow_rejected_command_is_never_resent(job_id, status, reason):
+    api = HoymilesHomeClient(None, "synthetic@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock(side_effect=[
+        {"status": 0, "data": job_id},
+        {"status": 0, "data": status},
+    ])
+    with (
+        patch("custom_components.hoymiles_home.home_commands.asyncio.sleep", AsyncMock()),
+        pytest.raises(HoymilesConnectionError) as error,
+    ):
+        await api.async_write_hiflow_output_settings(123, 60, guard=None)
+    assert reason in str(error.value) or reason == getattr(error.value, "reason", None)
+    urls = [args.args[0] for args in api._json.await_args_list]
+    assert urls == (
+        [STATION_COMMAND_URL]
+        if status is None
+        else [STATION_COMMAND_URL, STATION_COMMAND_STATUS_URL]
+    )
+
+
+@pytest.mark.parametrize("value", [True, 1, 101])
+async def test_hiflow_validates_service_bounds_before_any_request(value):
+    api = HoymilesHomeClient(None, "synthetic@example.invalid", "synthetic")
+    api.async_ensure_login = AsyncMock()
+    api._json = AsyncMock()
+    with pytest.raises(HoymilesConnectionError, match="within 2–100%"):
+        await api.async_write_hiflow_output_settings(123, value, guard=None)
+    api._json.assert_not_awaited()
 
 
 @pytest.fixture

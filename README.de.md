@@ -41,6 +41,12 @@ Falls die Anlagensuche nicht verfügbar ist, die numerische Station-ID manuell
 eingeben. Siehe [Station-ID finden](#station-id-finden). Bei Updates müssen
 vorhandene Integration und Entitäten nicht neu angelegt werden.
 
+Ab v0.6.3 lassen sich Konto, Passwort und App-Profil einer bestehenden Anlage unter
+**Einstellungen → Geräte & Dienste** im Menü des Integrationseintrags über
+**Neu konfigurieren** ändern. Das neue Konto muss Zugriff auf dieselbe Anlage
+haben. Home Assistant behält den Eintrag und seinen Verlauf. Welche Entitäten
+verfügbar sind, hängt vom Kontoprofil und von den Gerätefunktionen ab.
+
 ## Kontoprofile
 
 **S-Miles Home, S-Miles Installer und S-Miles Enduser sind unterschiedliche Apps.**
@@ -95,6 +101,7 @@ Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home → Konfig
 | **Aufwecken und Ruhezustand der AC-Batterie erlauben (Beta)** | Zwei separate Buttons bei genau einem erkannten AC-Batteriecontroller; Home-Profil |
 | **Zusätzliche Wechselrichter-Messwerte** | Optionale Wechselrichtertemperatur, Frequenz und AC-Spannung, soweit verfügbar |
 | **Quelle der PV-Leistung** | Automatisch verwendet `pv2`, sofern geliefert, sonst `pv`. Eines der Cloud-Felder erst nach Vergleich mit der App fest auswählen. Null ist ein gültiger Messwert. Verfügbar für Home und Installer. |
+| **Flussrichtung** | Nur Enduser. Die Vorgabe beibehalten, solange der Vergleich mit der App keine umgekehrten Batterie- oder Netzwerte zeigt. Bei Bedarf die passende Korrektur für die Anlage auswählen. |
 | **Zeitzone der Anlage** | Bestimmt die Tagesgrenze für Energiewerte und das Datum für Diagrammabrufe. Standard ist die Zeitzone von Home Assistant. Bei Abweichung die lokale Zeitzone der Anlage wählen. |
 | **Historien-Abtastung** | Standardmäßig aus. Die optionalen Historiensensoren können Messwerte alle 10, 15, 30 oder 60 Sekunden veröffentlichen. Siehe die [Recorder-Anleitung](docs/history-sampling-usage.md#deutsch). |
 
@@ -118,6 +125,19 @@ Ruhezustand stoppt laut App Energieeingang und -ausgang und kann die Inselversor
   unverfügbarer Regler belegt keinen Gerätedefekt. Die separate zulässige
   Obergrenze und die Netzeinspeisegrenze werden dadurch nicht verändert.
   Siehe [Details zur Ausgangsleistung](docs/output-power-settings.md).
+
+## Automationsbeispiel
+
+Die [Beispielautomation](README.md#automation-example) erstellt eine
+Home-Assistant-Benachrichtigung, wenn die gemessene PV-Leistung über 800 W
+steigt und fünf Minuten darüber bleibt. Im YAML die Beispiel-Entitäts-ID durch
+den eigenen Sensor **PV-Leistung** ersetzen und die Schwelle an die Anlage
+anpassen.
+
+Im Automationseditor stehen für freigegebene Steuerungen die üblichen
+Home-Assistant-Aktionen zur Verfügung, etwa **Zahl: Wert setzen** oder
+**Schaltfläche: Drücken**. Die verfügbaren Steuerungen und ihre Freigaben sind
+oben beschrieben.
 
 ## Gerätekompatibilität
 
@@ -212,6 +232,11 @@ Sind beide betroffen, kann eine gemeinsame Geräte-/Cloud-Störung vorliegen;
 die konkrete Ursache ist damit noch nicht geklärt. Nach einem vorübergehenden
 Startfehler kann das Nachladen der Einstellungen einige Minuten dauern.
 
+Ab v0.6.3 erscheint unter **Einstellungen → System → Reparaturen** ein Hinweis,
+wenn Hoymiles beim Start mit Installer oder Enduser ausdrücklich S-Miles Home
+verlangt. Lässt sich die Anlage in S-Miles Home öffnen, wähle für den bestehenden
+Eintrag über **Neu konfigurieren** den Kontotyp Home.
+
 Bei Loginmeldungen die genaue App nennen: **S-Miles Home**, **S-Miles Installer**
 oder **S-Miles Enduser**, außerdem das gewählte Kontoprofil. Ein Weblogin allein
 bestätigt keinen Zugriff über die Home-API. Unvollständige Cloud-Felder können
@@ -236,6 +261,14 @@ Releases den enthaltenen Ordner `custom_components/hoymiles_home` nach
 Integration unter **Geräte & Dienste** hinzufügen.
 
 ## Integration entfernen
+
+Ab v0.6.3 kannst du einen ausgemusterten Wechselrichter auf seiner Home-Assistant-
+Geräteseite löschen, nachdem du ihn aus der Hoymiles-Anlage entfernt hast. Lade
+einen Home-Eintrag vorher neu. Installer aktualisiert seine Geräteliste bei
+verfügbaren Live-Daten höchstens einmal pro Stunde. Home Assistant erlaubt das
+Löschen, wenn der geladene und der frisch abgerufene PV-Gerätebaum andere
+Wechselrichter enthalten und das ausgewählte Gerät in beiden fehlt. Das Löschen
+betrifft nur das Gerät und seine Entitäten in Home Assistant.
 
 Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home** den
 Anlageneintrag über das Drei-Punkte-Menü löschen. Home Assistant entfernt die

@@ -16,7 +16,6 @@ async def async_setup_entry(hass, entry: HoymilesConfigEntry, async_add_entities
 
 
 class HoymilesHeatingPermissionSwitch(DeviceSettingsEntity, SwitchEntity):
-    _attr_icon = "mdi:radiator"
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry, "battery_heating", "heating")

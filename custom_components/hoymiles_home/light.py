@@ -26,7 +26,6 @@ async def async_setup_entry(hass, entry: HoymilesConfigEntry, async_add_entities
 class HoymilesIndicatorLight(DeviceSettingsEntity, LightEntity):
     _attr_supported_color_modes = {ColorMode.RGB}
     _attr_color_mode = ColorMode.RGB
-    _attr_icon = "mdi:led-strip-variant"
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry, "battery_indicator")

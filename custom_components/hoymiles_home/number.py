@@ -230,7 +230,6 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_native_step = 1
     _attr_native_min_value = 100
-    _attr_icon = "mdi:lightning-bolt"
     _percentage = False
 
     def __init__(self, coordinator, entry, key="output_power_limit"):

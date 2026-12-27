@@ -113,7 +113,7 @@ def _has_storage(value: Any) -> bool:
     return isinstance(value, list) and any(_has_storage(v) for v in value)
 
 
-def pv_only_topology(tree: Any) -> bool:
+def pv_only_topology(tree: Any, *, station_id: int | None = None) -> bool:
     """Check topology only, never infer a model or authorize a control target."""
     identities = set()
     inverters = 0
@@ -132,6 +132,14 @@ def pv_only_topology(tree: Any) -> bool:
                 or type(identity) is not int
                 or identity <= 0
                 or (kind, identity) in identities
+                or (
+                    station_id is not None
+                    and any(
+                        key in node
+                        and (type(node[key]) is not int or node[key] != station_id)
+                        for key in ("sid", "station_id")
+                    )
+                )
             ):
                 return False
             identities.add((kind, identity))

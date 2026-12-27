@@ -40,6 +40,12 @@ If plant discovery is unavailable, enter the numeric station ID manually.
 See [Finding your station ID](#finding-your-station-id). Updates do not require
 recreating an existing integration or its entities.
 
+Starting with v0.6.3, **Reconfigure** in the integration entry menu under
+**Settings → Devices & services** lets you change the account, password or app
+profile. The new account must have access to the same plant. Home Assistant
+keeps the entry and its history. Available entities depend on the account
+profile and device capabilities.
+
 ## Account profiles
 
 **S-Miles Home, S-Miles Installer and S-Miles Enduser are different apps.**
@@ -93,6 +99,7 @@ Under **Settings → Devices & services → Hoymiles S-Miles Home → Configure*
 | **Allow AC battery wake and sleep commands (beta)** | Two separate buttons for exactly one identified AC battery controller; Home profile |
 | **Additional inverter telemetry** | Optional inverter temperature, frequency and AC voltage where available |
 | **PV power source** | Automatic uses `pv2` when supplied and falls back to `pv`. Choose either cloud field explicitly only after comparing it with the app. A reported zero is a valid measurement. Available on Home and Installer. |
+| **Flow direction** | Enduser only. Keep the default unless the app comparison shows reversed battery or grid readings. Choose the supported correction for that plant. |
 | **Station timezone** | Sets the local day boundary for daily energy and the dates used for chart requests. Defaults to the Home Assistant timezone. Choose the plant's local timezone if it differs. |
 | **History sampling** | Defaults to Off. Select 10, 15, 30 or 60 seconds for the optional history sensors. See the [Recorder setup guide](docs/history-sampling-usage.md). |
 
@@ -115,6 +122,32 @@ The app warns that sleep stops energy input/output and can interrupt off-grid su
   not establish a device fault. This control does not raise the separately
   permitted maximum or change the grid-export limit. See
   [output-power details](docs/output-power-settings.md).
+
+## Automation example
+
+This automation creates a Home Assistant notification when measured PV power
+first rises above 800 W and stays there for five minutes. Replace the example
+entity ID with your plant's **PV power** sensor and adjust the threshold to
+your installation.
+
+```yaml
+alias: Hoymiles PV production above 800 W
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.hoymiles_pv_power
+    above: 800
+    for:
+      minutes: 5
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Hoymiles PV production
+      message: Measured PV power has stayed above 800 W for five minutes.
+```
+
+In the automation editor, device controls use their normal Home Assistant
+actions, such as **Number: Set value** and **Button: Press**. Available controls
+and their opt-in settings are listed above.
 
 ## Device compatibility
 
@@ -202,6 +235,11 @@ If readings stop, compare with the official app. Stale values in both may indica
 a shared device/cloud issue; this alone does not establish its cause.
 A settings refresh may take several minutes after a transient startup failure.
 
+Starting with v0.6.3, an explicit Home-only account response during Installer
+or Enduser setup appears under **Settings → System → Repairs**. If the plant
+opens in S-Miles Home, use **Reconfigure** on the existing entry and choose the
+Home account type.
+
 For login reports, name the exact app tested: **S-Miles Home**, **S-Miles
 Installer** or **S-Miles Enduser**, and the selected account profile. A website
 login alone does not establish access through the Home API. Incomplete cloud
@@ -224,6 +262,13 @@ copy its `custom_components/hoymiles_home` folder into `<config>/custom_componen
 Restart Home Assistant and add the integration under **Devices & services**.
 
 ## Removing the integration
+
+Starting with v0.6.3, you can delete a retired inverter from its Home Assistant
+device page after removing it from the Hoymiles plant. Reload the Home entry
+first. Installer refreshes its device list at most hourly while Live data is
+available. Home Assistant accepts the deletion when the loaded and fresh
+PV-only device trees both list other inverters and omit the selected device.
+This only removes the Home Assistant device and its entities.
 
 Open **Settings → Devices & services → Hoymiles S-Miles Home** and delete the
 plant entry from its three-dot menu. Home Assistant removes the entry's devices

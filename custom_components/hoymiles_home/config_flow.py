@@ -125,15 +125,38 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(self, user_input=None) -> ConfigFlowResult:
-        entry = self._get_reauth_entry()
-        errors = {}
+        return await self._async_update_account(
+            self._get_reauth_entry(), "reauth_confirm", user_input
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the account used to access the configured plant."""
+        return await self._async_update_account(
+            self._get_reconfigure_entry(), "reconfigure", user_input
+        )
+
+    async def _async_update_account(
+        self,
+        entry: config_entries.ConfigEntry,
+        step_id: str,
+        user_input: dict[str, Any] | None,
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        reconfigure = step_id == "reconfigure"
         if user_input is not None:
             profile = user_input.get(
                 CONF_CLIENT_PROFILE, entry.data.get(CONF_CLIENT_PROFILE, "home")
             )
+            username = (
+                user_input[CONF_USERNAME].strip()
+                if reconfigure
+                else entry.data[CONF_USERNAME]
+            )
             client = HoymilesHomeClient(
                 async_get_clientsession(self.hass, verify_ssl=True),
-                entry.data[CONF_USERNAME],
+                username,
                 user_input[CONF_PASSWORD],
                 **({"profile": profile} if profile != "home" else {}),
             )
@@ -151,22 +174,33 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = _station_error(err)
             if not errors:
                 updates = {CONF_PASSWORD: user_input[CONF_PASSWORD]}
+                if reconfigure:
+                    updates[CONF_USERNAME] = username
                 if profile != "home" or CONF_CLIENT_PROFILE in entry.data:
                     updates[CONF_CLIENT_PROFILE] = profile
-                return self.async_update_reload_and_abort(
-                    entry,
-                    data_updates=updates,
+                changed = any(
+                    entry.data.get(key) != value for key, value in updates.items()
                 )
+                result = self.async_update_and_abort(entry, data_updates=updates)
+                # Loaded entries already reload via the update listener. Reauth
+                # can also recover a setup-error entry or reuse unchanged data.
+                if not entry.update_listeners or (not reconfigure and not changed):
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return result
+        schema = {}
+        if reconfigure:
+            schema[vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME])] = str
+        schema.update(
+            {
+                vol.Required(CONF_PASSWORD): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
+                **_profile_selector(entry.data.get(CONF_CLIENT_PROFILE, "home")),
+            }
+        )
         return self.async_show_form(
-            step_id="reauth_confirm",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_PASSWORD): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    ),
-                    **_profile_selector(entry.data.get(CONF_CLIENT_PROFILE, "home")),
-                }
-            ),
+            step_id=step_id,
+            data_schema=vol.Schema(schema),
             errors=errors,
         )
 

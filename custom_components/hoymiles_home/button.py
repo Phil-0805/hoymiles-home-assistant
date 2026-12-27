@@ -48,7 +48,6 @@ class HoymilesBatterySleepButton(HoymilesEntity, ButtonEntity):
         key = "battery_sleep" if sleep else "battery_wake"
         self._attr_translation_key = key
         self._attr_unique_id = f"{entry.entry_id}_{key}"
-        self._attr_icon = "mdi:power-sleep" if sleep else "mdi:power-on"
         self._attr_device_info = station_device_info(entry.data[CONF_STATION_ID])
 
     @property
@@ -71,7 +70,6 @@ class HoymilesRefreshBatterySettingsButton(HoymilesEntity, ButtonEntity):
 
     _attr_translation_key = "refresh_battery_settings"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:refresh"
 
     def __init__(self, coordinator, entry) -> None:
         super().__init__(coordinator)
@@ -103,7 +101,6 @@ class HoymilesRefreshBatterySettingsButton(HoymilesEntity, ButtonEntity):
 
 class HoymilesRefreshDeviceSettingsButton(DeviceSettingsEntity, ButtonEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:refresh"
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry, "refresh_device_settings")

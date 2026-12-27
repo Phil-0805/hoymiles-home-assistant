@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .api import HoymilesHomeClient
@@ -25,6 +27,7 @@ from .const import (
 )
 from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
 from .device_migration import (
+    async_can_remove_inverter,
     async_migrate_battery_temperatures,
     async_remove_last_inverter_temperature_sensors,
     async_remove_obsolete_charge_limit_entities,
@@ -33,6 +36,10 @@ from .device_migration import (
 from .entity import station_device_info
 from .enduser import flow_direction_option
 from .telemetry import PV_POWER_SOURCE
+
+
+def _home_profile_issue_id(entry: HoymilesConfigEntry) -> str:
+    return f"home_app_required_{entry.entry_id}"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> bool:
@@ -91,15 +98,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
         async_remove_last_inverter_temperature_sensors(hass, entry)
         async_migrate_battery_temperatures(hass, entry)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    except BaseException:
+    except BaseException as err:
         pool.release(account_key)
         if coordinator is not None:
             del entry.runtime_data
             await coordinator.async_shutdown()
+        if (
+            isinstance(err, ConfigEntryError)
+            and err.translation_key == "home_app_required"
+        ):
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                _home_profile_issue_id(entry),
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key="home_app_required",
+            )
         raise
+    ir.async_delete_issue(hass, DOMAIN, _home_profile_issue_id(entry))
     entry.async_on_unload(lambda: pool.release(account_key))
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> None:
+    """Clear the profile repair when its config entry is removed."""
+    ir.async_delete_issue(hass, DOMAIN, _home_profile_issue_id(entry))
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: HoymilesConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow the registry to remove a confirmed stale inverter on request."""
+    return await async_can_remove_inverter(hass, entry, device)
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> None:
