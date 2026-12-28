@@ -41,7 +41,7 @@ Falls die Anlagensuche nicht verfügbar ist, die numerische Station-ID manuell
 eingeben. Siehe [Station-ID finden](#station-id-finden). Bei Updates müssen
 vorhandene Integration und Entitäten nicht neu angelegt werden.
 
-Ab v0.6.3 lassen sich Konto, Passwort und App-Profil einer bestehenden Anlage unter
+Ab v0.7.0b1 lassen sich Konto, Passwort und App-Profil einer bestehenden Anlage unter
 **Einstellungen → Geräte & Dienste** im Menü des Integrationseintrags über
 **Neu konfigurieren** ändern. Das neue Konto muss Zugriff auf dieselbe Anlage
 haben. Home Assistant behält den Eintrag und seinen Verlauf. Welche Entitäten
@@ -147,7 +147,7 @@ weitere Signale.
 
 ## Gerätekompatibilität
 
-Ab v0.6.3 prüft die Integration bei verfügbaren Live-Daten höchstens einmal
+Ab v0.7.0b1 prüft die Integration bei verfügbaren Live-Daten höchstens einmal
 pro Stunde, ob neue Wechselrichter hinzugekommen sind. Das gilt für Installer
 und für Home bei bestätigtem Gerätebaum, auch bei Hybridanlagen mit
 unverändertem Speicher. Der erste Wechselrichter kann automatisch erscheinen,
@@ -246,7 +246,7 @@ Sind beide betroffen, kann eine gemeinsame Geräte-/Cloud-Störung vorliegen;
 die konkrete Ursache ist damit noch nicht geklärt. Nach einem vorübergehenden
 Startfehler kann das Nachladen der Einstellungen einige Minuten dauern.
 
-Ab v0.6.3 erscheint unter **Einstellungen → System → Reparaturen** ein Hinweis,
+Ab v0.7.0b1 erscheint unter **Einstellungen → System → Reparaturen** ein Hinweis,
 wenn Hoymiles beim Start mit Installer oder Enduser ausdrücklich S-Miles Home
 verlangt. Lässt sich die Anlage in S-Miles Home öffnen, wähle für den bestehenden
 Eintrag über **Neu konfigurieren** den Kontotyp Home.
@@ -281,7 +281,7 @@ Integration unter **Geräte & Dienste** hinzufügen.
 
 ## Integration entfernen
 
-Ab v0.6.3 kannst du einen ausgemusterten Wechselrichter auf seiner Home-Assistant-
+Ab v0.7.0b1 kannst du einen ausgemusterten Wechselrichter auf seiner Home-Assistant-
 Geräteseite löschen, nachdem du ihn aus der Hoymiles-Anlage entfernt hast und
 die Geräteerkennung den Ausbau bestätigt hat. Home Assistant erlaubt das
 Löschen, wenn das ausgewählte Gerät im geladenen und im frisch abgerufenen

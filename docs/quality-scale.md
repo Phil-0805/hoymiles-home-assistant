@@ -1,8 +1,8 @@
-# Home Assistant Quality Scale audit for v0.6.3
+# Home Assistant Quality Scale audit for v0.7.0b1
 
 This HACS integration uses the [Home Assistant Core rules](https://contributors.home-assistant.io/core/quality-scale/rules/) as a checklist. The statuses below are a project self-assessment.
 
-| Tier | Status for v0.6.3 |
+| Tier | Status for v0.7.0b1 |
 | --- | --- |
 | Bronze | Setup, entity lifecycle and documentation are covered in the local audit. The HACS package provides local artwork. The upstream Core brands rule is part of Core integration onboarding. |
 | Silver | The local audit covers all ten rules, including reauthentication, unloading and per-module test coverage. |
@@ -57,7 +57,7 @@ Assistant versions in the test matrix, using their published type information.
 All 37 integration modules are checked in strict mode with [mypy.ini](../mypy.ini).
 The upstream `.strict-typing` entry is part of the [Core review workflow](https://contributors.home-assistant.io/core/quality-scale/strict-typing/).
 
-## v0.6.3 issue triage
+## v0.7.0b1 issue triage
 
 | Topic | Status |
 | --- | --- |

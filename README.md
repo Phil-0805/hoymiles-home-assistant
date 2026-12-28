@@ -40,7 +40,7 @@ If plant discovery is unavailable, enter the numeric station ID manually.
 See [Finding your station ID](#finding-your-station-id). Updates do not require
 recreating an existing integration or its entities.
 
-Starting with v0.6.3, **Reconfigure** in the integration entry menu under
+Starting with v0.7.0b1, **Reconfigure** in the integration entry menu under
 **Settings → Devices & services** lets you change the account, password or app
 profile. The new account must have access to the same plant. Home Assistant
 keeps the entry and its history. Available entities depend on the account
@@ -157,7 +157,7 @@ utility outages require separate signals.
 
 ## Device compatibility
 
-Starting with v0.6.3, the integration checks for new inverters at most hourly
+Starting with v0.7.0b1, the integration checks for new inverters at most hourly
 while Live data is available. This covers Installer and Home plants with a
 validated device tree, including hybrid plants with unchanged storage.
 Home can discover the first inverter when the existing gateway or repeater
@@ -248,7 +248,7 @@ If readings stop, compare with the official app. Stale values in both may indica
 a shared device/cloud issue; this alone does not establish its cause.
 A settings refresh may take several minutes after a transient startup failure.
 
-Starting with v0.6.3, an explicit Home-only account response during Installer
+Starting with v0.7.0b1, an explicit Home-only account response during Installer
 or Enduser setup appears under **Settings → System → Repairs**. If the plant
 opens in S-Miles Home, use **Reconfigure** on the existing entry and choose the
 Home account type.
@@ -281,7 +281,7 @@ Restart Home Assistant and add the integration under **Devices & services**.
 
 ## Removing the integration
 
-Starting with v0.6.3, you can delete a retired inverter from its Home Assistant
+Starting with v0.7.0b1, you can delete a retired inverter from its Home Assistant
 device page after removing it from the Hoymiles plant and waiting for discovery
 to confirm the change. Home Assistant accepts the deletion when the loaded and
 fresh device trees omit the selected inverter. For Home, they must agree on
