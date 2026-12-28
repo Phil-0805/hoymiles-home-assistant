@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import hashlib
 import json
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from argon2.low_level import Type, hash_secret_raw
@@ -55,8 +56,8 @@ from .const import (
 )
 from .protobuf import ProtobufDecodeError, latest_module_samples
 from .inverter import inverter_model, model_metadata_reason
-from .module_data import MAX_MODULE_BYTES, decode_module_snapshot
-from .micro_data import MICRO_QUOTAS, decode_micro_details
+from .module_data import MAX_MODULE_BYTES, ModuleSnapshot, decode_module_snapshot
+from .micro_data import MICRO_QUOTAS, MicroDetails, decode_micro_details
 from .security import trusted_hoymiles_url, trusted_auth_redirect
 from .cloud_logging import (
     CloudDiagnosticError,
@@ -69,7 +70,7 @@ from .cloud_logging import (
     work_mode_response_summary,
 )
 from .cloud_json import async_read_json, decode_json, setting_integer
-from .cloud_runtime import AccountRuntime, retry_delay
+from .cloud_runtime import AccountRuntime, _AuthSession, retry_delay
 from .home_commands import (
     async_cutoff_command,
     async_poll_station_setting_job,
@@ -190,11 +191,12 @@ class HoymilesHomeClient:
         self._monitoring_requests = (
             _ENDUSER_REQUESTS if profile == "enduser" else _MONITORING_REQUESTS
         )
-        self._auth_state = {
+        sessions: dict[str, AccountRuntime | _AuthSession] = {
             "home": self.runtime,
             "installer": self.runtime.installer_session,
             "enduser": self.runtime.enduser_session,
-        }[profile]
+        }
+        self._auth_state = sessions[profile]
         self._station_classifications: dict[int, int] = {}
         self._reverse_battery_flow_for = reverse_battery_flow_for
         self._reverse_grid_flow_for = reverse_grid_flow_for
@@ -203,36 +205,36 @@ class HoymilesHomeClient:
         self._live_station_id: int | None = None
         self._enduser_live_wait_since: datetime | None = None
         self._enduser_live_renewed = False
-        self._cloud_log_states = {}
-        self._auth_version = None
-        self._auth_dc = None
+        self._cloud_log_states: dict[tuple[str, str], str] = {}
+        self._auth_version: int | None = None
+        self._auth_dc: int | None = None
 
     @property
-    def _token(self):
+    def _token(self) -> str | None:
         return self._auth_state.token
 
     @_token.setter
-    def _token(self, value):
+    def _token(self, value: str | None) -> None:
         self._auth_state.token = value
 
     @property
-    def _token_expires(self):
+    def _token_expires(self) -> datetime:
         return self._auth_state.token_expires
 
     @_token_expires.setter
-    def _token_expires(self, value):
+    def _token_expires(self, value: datetime) -> None:
         self._auth_state.token_expires = value
 
     @property
-    def _login_retry_at(self):
+    def _login_retry_at(self) -> datetime:
         return self.runtime.login_retry_at
 
     @_login_retry_at.setter
-    def _login_retry_at(self, value):
+    def _login_retry_at(self, value: datetime) -> None:
         self.runtime.login_retry_at = value
 
     @property
-    def _lock(self):
+    def _lock(self) -> asyncio.Lock:
         return self.runtime.login_lock
 
     @property
@@ -249,13 +251,14 @@ class HoymilesHomeClient:
                 else agent
             ),
         }
-        if self._token:
-            headers["Authorization"] = self._token
+        if token := self._token:
+            headers["Authorization"] = token
         return headers
 
     def _cloud_report(
-        self, stage, reason, response=None, *, http_status=None, redirect_policy=None
-    ):
+        self, stage: str, reason: str, response: object = None, *,
+        http_status: int | None = None, redirect_policy: str | None = None,
+    ) -> None:
         # Report each changed failure shape without storing private input.
         summary = (
             live_response_summary(response.get("data"))
@@ -322,11 +325,11 @@ class HoymilesHomeClient:
                     summary,
                 )
 
-    def _cloud_stage(self, url, payload=None):
+    def _cloud_stage(self, url: str, payload: object = None) -> str:
         return request_stage(url, payload, self._live_uri)
 
     async def _json(
-        self, url: str, payload: dict[str, Any], *, guard=None
+        self, url: str, payload: dict[str, Any], *, guard: Callable[[], None] | None = None
     ) -> dict[str, Any]:
         if (
             not self.supports_home_features
@@ -392,6 +395,7 @@ class HoymilesHomeClient:
                                 stage,
                                 response.status,
                             )
+                            assert target is not None
                             url = target
                             continue
                         response.raise_for_status()
@@ -401,7 +405,7 @@ class HoymilesHomeClient:
             # HTTP status is numeric; response text, URLs and headers are omitted.
             self._cloud_report(stage, "http_error", http_status=err.status)
             if err.status == 429:
-                retry_after = retry_delay((err.headers or {}).get("Retry-After"))
+                retry_after = retry_delay(err.headers.get("Retry-After") if err.headers else None)
                 self.runtime.pause(retry_after)
                 raise HoymilesRateLimitError(
                     "Hoymiles request rate limit reached", retry_after
@@ -510,7 +514,7 @@ class HoymilesHomeClient:
             )
         self._auth_version = version
         dc = setting_integer(data.get("dc"), 4)
-        if dc not in (AUTH_BASE_URLS if self.supports_home_features else (0, 1)):
+        if dc is None or dc not in (AUTH_BASE_URLS if self.supports_home_features else (0, 1)):
             self._cloud_report("login_challenge", "unsupported_auth_region", pre)
             raise CloudDiagnosticError(
                 "unsupported_auth_region",
@@ -650,16 +654,16 @@ class HoymilesHomeClient:
         if tree is None:
             tree = []
         self._validate_monitoring_tree(tree, station_id)
-        return tree
+        return cast(list[dict[str, Any]], tree)
 
     @staticmethod
-    def _validate_monitoring_tree(tree, station_id):
+    def _validate_monitoring_tree(tree: object, station_id: int) -> None:
         if not isinstance(tree, list):
             raise CloudDiagnosticError(
                 "unexpected_response", "Invalid Installer device tree"
             )
         pending = list(tree)
-        seen = {}
+        seen: dict[tuple[int, int], dict[str, Any]] = {}
         visited = 0
         while pending:
             visited += 1
@@ -956,10 +960,10 @@ class HoymilesHomeClient:
 
     async def _async_list_enduser_stations(self) -> list[dict[str, Any]]:
         """Follow the app's unfiltered list and bounded continuation tokens."""
-        stations = {}
-        token = None
+        stations: dict[int, dict[str, Any]] = {}
+        token: str | None = None
         for page in range(1, 21):
-            body = {"classify": 0, "page": page, "page_size": 10}
+            body: dict[str, Any] = {"classify": 0, "page": page, "page_size": 10}
             if token is not None:
                 body["ntk"] = token
             data = self._unwrap(
@@ -1255,7 +1259,7 @@ class HoymilesHomeClient:
                     raw = b"".join(chunks)
         except ClientResponseError as err:
             if err.status == 429:
-                retry_after = retry_delay((err.headers or {}).get("Retry-After"))
+                retry_after = retry_delay(err.headers.get("Retry-After") if err.headers else None)
                 self.runtime.pause(retry_after)
                 raise HoymilesRateLimitError(
                     "Hoymiles chart rate limit reached", retry_after
@@ -1276,7 +1280,7 @@ class HoymilesHomeClient:
         return raw
 
     async def async_module_values(
-        self, station_id: int, device_id: int, port: int, date: str, *, latest_time=None
+        self, station_id: int, device_id: int, port: int, date: str, *, latest_time: str | None = None
     ) -> dict[str, Any]:
         await self.async_ensure_login()
         raw = await self._async_binary_data(
@@ -1300,7 +1304,7 @@ class HoymilesHomeClient:
             )
             raise HoymilesTelemetryError(reason) from None
 
-    async def async_module_snapshot(self, station_id: int, date: str) -> dict[str, Any]:
+    async def async_module_snapshot(self, station_id: int, date: str) -> ModuleSnapshot:
         """Optional read-only inverter telemetry; never replaces live power."""
         await self.async_ensure_login()
         raw = await self._async_binary_data(
@@ -1318,8 +1322,8 @@ class HoymilesHomeClient:
             raise HoymilesTelemetryError(reason) from None
 
     async def async_micro_details(
-        self, station_id: int, device_ids: list[int], date: str, *, latest_time=None
-    ) -> dict[str, Any]:
+        self, station_id: int, device_ids: list[int], date: str, *, latest_time: str | None = None
+    ) -> MicroDetails:
         """Read the Home app's inverter chart, through the existing account budget."""
         if (
             type(station_id) is not int
@@ -1577,7 +1581,7 @@ class HoymilesHomeClient:
         mode_data: dict[str, Any],
         *,
         request_method: str | None,
-        guard=None,
+        guard: Callable[[], None] | None = None,
     ) -> None:
         """Write a complete battery mode payload through the current app API."""
         await self.async_ensure_login()
@@ -1610,7 +1614,9 @@ class HoymilesHomeClient:
         if result is False:
             raise HoymilesConnectionError("Battery configuration was rejected")
 
-    async def async_battery_sleep_command(self, serial, sleep, *, guard):
+    async def async_battery_sleep_command(
+        self, serial: str, sleep: bool, *, guard: Callable[[], None]
+    ) -> None:
         """One app PUT command, confirmed by PUT status, never a settings write.
 
         Android BMSBleCloudMoreSettingActivity uses the controller serial for
@@ -1672,21 +1678,23 @@ class HoymilesHomeClient:
             "Battery command confirmation timed out; check the app before trying again"
         )
 
-    async def async_output_power_settings(self, station_id):
+    async def async_output_power_settings(self, station_id: int) -> dict[str, Any]:
         return await async_read_output_power(
             self._async_submit_station_setting,
             self._async_poll_station_setting_job,
             station_id,
         )
 
-    async def async_hiflow_output_settings(self, station_id):
+    async def async_hiflow_output_settings(self, station_id: int) -> dict[str, Any]:
         if not self.supports_home_features:
             raise HoymilesConnectionError("Percentage output control requires S-Miles Home")
         return await async_read_hiflow_output(
             self._async_submit_station_setting, station_id
         )
 
-    async def async_write_hiflow_output_settings(self, station_id, value, *, guard):
+    async def async_write_hiflow_output_settings(
+        self, station_id: int, value: int, *, guard: Callable[[], None]
+    ) -> None:
         if not self.supports_home_features:
             raise HoymilesConnectionError("Percentage output control requires S-Miles Home")
         await async_write_hiflow_output(
@@ -1699,8 +1707,9 @@ class HoymilesHomeClient:
         )
 
     async def async_write_output_power_settings(
-        self, station_id, settings, value, *, guard=None
-    ):
+        self, station_id: int, settings: dict[str, Any], value: int, *,
+        guard: Callable[[], None] | None = None,
+    ) -> None:
         await async_write_output_power(
             self._async_submit_station_setting,
             self._async_poll_station_setting_job,
@@ -1710,18 +1719,22 @@ class HoymilesHomeClient:
             guard=guard,
         )
 
-    async def _async_submit_station_setting(self, url, payload, *, guard=None):
+    async def _async_submit_station_setting(
+        self, url: str, payload: dict[str, Any], *, guard: Callable[[], None] | None = None
+    ) -> object:
         await self.async_ensure_login()
         return self._unwrap(await self._json(url, payload, guard=guard))
 
-    async def async_cutoff_settings(self, target):
-        return await async_cutoff_command(
+    async def async_cutoff_settings(self, target: object) -> dict[str, int]:
+        return cast(dict[str, int], await async_cutoff_command(
             self._async_submit_station_setting,
             self._async_poll_station_setting_job,
             target,
-        )
+        ))
 
-    async def async_write_cutoff_settings(self, target, settings, *, guard=None):
+    async def async_write_cutoff_settings(
+        self, target: object, settings: dict[str, Any], *, guard: Callable[[], None] | None = None
+    ) -> None:
         await async_cutoff_command(
             self._async_submit_station_setting,
             self._async_poll_station_setting_job,
@@ -1731,7 +1744,10 @@ class HoymilesHomeClient:
             guard=guard,
         )
 
-    async def _async_device_settings_action(self, payload, *, write=False, guard=None):
+    async def _async_device_settings_action(
+        self, payload: dict[str, Any], *, write: bool = False,
+        guard: Callable[[], None] | None = None,
+    ) -> object:
         """Use the manufacturer's device-settings transport, never a guessed station action."""
         if type(payload.get("action")) is not int or payload["action"] not in (
             1518,
@@ -1775,14 +1791,16 @@ class HoymilesHomeClient:
             return status.get("data")
         raise HoymilesConnectionError("Device settings operation timed out")
 
-    async def async_heating_settings(self, station_id):
+    async def async_heating_settings(self, station_id: int) -> dict[str, int]:
         return parse_heating(
             await self._async_device_settings_action(
                 {"action": 1518, "data": {"sid": station_id}},
             )
         )
 
-    async def async_write_heating_settings(self, station_id, enabled, *, guard=None):
+    async def async_write_heating_settings(
+        self, station_id: int, enabled: int, *, guard: Callable[[], None] | None = None
+    ) -> None:
         data = parse_heating({"enable": enabled})
         await self._async_device_settings_action(
             {"action": 1518, "data": {"sid": station_id, **data}},
@@ -1790,7 +1808,9 @@ class HoymilesHomeClient:
             guard=guard,
         )
 
-    async def async_light_display_settings(self, station_id, target):
+    async def async_light_display_settings(
+        self, station_id: int, target: object
+    ) -> dict[str, Any]:
         addressing = device_setting_address(target)
         data = await self._async_device_settings_action(
             {"action": 1529, **addressing, "sid": station_id},
@@ -1813,8 +1833,9 @@ class HoymilesHomeClient:
         return data
 
     async def async_write_light_display_settings(
-        self, station_id, target, settings, *, guard=None
-    ):
+        self, station_id: int, target: object, settings: dict[str, Any], *,
+        guard: Callable[[], None] | None = None,
+    ) -> None:
         addressing = device_setting_address(target)
         parse_lighting(settings, addressing)
         await self._async_device_settings_action(

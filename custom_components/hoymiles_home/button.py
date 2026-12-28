@@ -6,9 +6,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import HoymilesConfigEntry
+from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
 from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID, DOMAIN
+from .device_settings import DeviceSettings
+from .output_power import OutputPowerSettings
 from .device_settings_entity import DeviceSettingsEntity
 from .errors import HoymilesError
 
@@ -46,7 +48,9 @@ class HoymilesBatterySleepButton(HoymilesEntity, ButtonEntity):
 
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, coordinator, entry, *, sleep):
+    def __init__(
+        self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry, *, sleep: bool
+    ) -> None:
         super().__init__(coordinator)
         self.sleep = sleep
         key = "battery_sleep" if sleep else "battery_wake"
@@ -55,11 +59,11 @@ class HoymilesBatterySleepButton(HoymilesEntity, ButtonEntity):
         self._attr_device_info = station_device_info(entry.data[CONF_STATION_ID])
 
     @property
-    def available(self):
+    def available(self) -> bool:
         # Wake must remain usable when live measurements are unavailable.
         return self.coordinator.battery_sleep.available
 
-    async def async_press(self):
+    async def async_press(self) -> None:
         try:
             await self.coordinator.battery_sleep.async_command(self.sleep)
         except HoymilesError as err:
@@ -75,7 +79,7 @@ class HoymilesRefreshBatterySettingsButton(HoymilesEntity, ButtonEntity):
     _attr_translation_key = "refresh_battery_settings"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, coordinator, entry) -> None:
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         super().__init__(coordinator)
         station_id = entry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{entry.entry_id}_refresh_battery_settings"
@@ -106,19 +110,19 @@ class HoymilesRefreshBatterySettingsButton(HoymilesEntity, ButtonEntity):
 class HoymilesRefreshDeviceSettingsButton(DeviceSettingsEntity, ButtonEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, coordinator, entry):
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         super().__init__(coordinator, entry, "refresh_device_settings")
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return (
             self.coordinator.last_update_success
             and self.controls_enabled
-            and self.manager.enabled
+            and bool(self.manager.enabled)
             and not self.manager.stopped
         )
 
-    async def async_press(self):
+    async def async_press(self) -> None:
         try:
             refreshed = await self.manager.async_refresh()
         except HoymilesError as err:
@@ -133,26 +137,26 @@ class HoymilesRefreshDeviceSettingsButton(DeviceSettingsEntity, ButtonEntity):
 
 
 class HoymilesRefreshCutoffSettingsButton(HoymilesRefreshDeviceSettingsButton):
-    def __init__(self, coordinator, entry):
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         DeviceSettingsEntity.__init__(
             self, coordinator, entry, "refresh_battery_cutoffs", "cutoffs"
         )
 
     @property
-    def manager(self):
+    def manager(self) -> DeviceSettings:
         return self.coordinator.cutoff_settings
 
 
 class HoymilesRefreshOutputPowerButton(HoymilesRefreshCutoffSettingsButton):
-    def __init__(self, coordinator, entry):
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         DeviceSettingsEntity.__init__(
             self, coordinator, entry, "refresh_output_power", "output_power"
         )
 
     @property
-    def manager(self):
+    def manager(self) -> OutputPowerSettings:
         return self.coordinator.output_settings
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return super().available and not self.manager.polling_paused

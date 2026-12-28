@@ -149,11 +149,11 @@ weitere Signale.
 
 Ab v0.6.3 prüft die Integration bei verfügbaren Live-Daten höchstens einmal
 pro Stunde, ob neue Wechselrichter hinzugekommen sind. Das gilt für Installer
-und für Home bei bestätigten reinen PV-Anlagen mit deaktivierten
-Schreibfreigaben. Home ergänzt neue Geräte, wenn die bisher erkannten
-Wechselrichter weiter vorhanden sind. Nach Austausch oder Ausbau eines Geräts,
-Änderungen an einer Hybridanlage oder am Geräteaufbau mit aktiven
-Schreibfreigaben den Home-Eintrag neu laden.
+und für Home bei bestätigtem Gerätebaum, auch bei Hybridanlagen mit
+unverändertem Speicher. Der erste Wechselrichter kann automatisch erscheinen,
+wenn das vorhandene Gateway oder der Repeater weiterhin im Gerätebaum steht.
+Ein Austausch oder Ausbau muss bei zwei planmäßigen Abrufen übereinstimmend
+erkannt werden. Nach Änderungen am Speicher den Home-Eintrag neu laden.
 
 | Aufbau | Bisherige Bestätigung |
 | --- | --- |
@@ -282,11 +282,13 @@ Integration unter **Geräte & Dienste** hinzufügen.
 ## Integration entfernen
 
 Ab v0.6.3 kannst du einen ausgemusterten Wechselrichter auf seiner Home-Assistant-
-Geräteseite löschen, nachdem du ihn aus der Hoymiles-Anlage entfernt hast. Lade
-einen Home-Eintrag vorher neu. Installer aktualisiert seine Geräteliste bei
-verfügbaren Live-Daten höchstens einmal pro Stunde. Home Assistant erlaubt das
-Löschen, wenn der geladene und der frisch abgerufene PV-Gerätebaum andere
-Wechselrichter enthalten und das ausgewählte Gerät in beiden fehlt. Das Löschen
+Geräteseite löschen, nachdem du ihn aus der Hoymiles-Anlage entfernt hast und
+die Geräteerkennung den Ausbau bestätigt hat. Home Assistant erlaubt das
+Löschen, wenn das ausgewählte Gerät im geladenen und im frisch abgerufenen
+Gerätebaum fehlt. Bei Home müssen beide denselben Speicher und einen weiteren
+Wechselrichter bestätigen. Nach Ausbau des letzten Wechselrichters dient ein
+eindeutig wiedererkanntes Gateway oder Speichergerät zur Bestätigung. Bei
+Installer müssen beide Gerätebäume reine PV-Anlagen zeigen. Das Löschen
 betrifft nur das Gerät und seine Entitäten in Home Assistant.
 
 Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home** den
@@ -354,7 +356,7 @@ Die Cloud-API ist undokumentiert und kann sich ändern. Das Projekt ist nicht
 unabhängig geprüft.
 
 [MIT-Lizenz](LICENSE) · [Release-Hinweise](https://github.com/Phil-0805/hoymiles-home-assistant/releases) ·
-[Gerätetestplan](docs/testing-0.5.0.de.md) · [Architektur und Entscheidungen (Englisch)](docs/architecture.md) · [MQTT-Prüfung für v0.7.0](docs/roadmap-0.7.md)
+[Gerätetestplan](docs/testing-0.5.0.de.md) · [Architektur und Entscheidungen (Englisch)](docs/architecture.md) · [Quality-Scale-Audit (Englisch)](docs/quality-scale.md)
 
 ## Optionale Historien-Abtastung
 

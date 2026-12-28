@@ -158,11 +158,11 @@ utility outages require separate signals.
 ## Device compatibility
 
 Starting with v0.6.3, the integration checks for new inverters at most hourly
-while Live data is available. This covers Installer, and Home for validated
-PV-only plants with all write controls off. Home adds inverters when the
-previously detected inverter identities are still present. Reload the Home
-entry after replacing or removing a device, changing a hybrid installation,
-or changing the topology of a plant with write controls enabled.
+while Live data is available. This covers Installer and Home plants with a
+validated device tree, including hybrid plants with unchanged storage.
+Home can discover the first inverter when the existing gateway or repeater
+remains in the tree. Replacements and removals require two matching scheduled
+reads. Reload the Home entry after changing the storage configuration.
 
 | Setup | Evidence so far |
 | --- | --- |
@@ -282,10 +282,11 @@ Restart Home Assistant and add the integration under **Devices & services**.
 ## Removing the integration
 
 Starting with v0.6.3, you can delete a retired inverter from its Home Assistant
-device page after removing it from the Hoymiles plant. Reload the Home entry
-first. Installer refreshes its device list at most hourly while Live data is
-available. Home Assistant accepts the deletion when the loaded and fresh
-PV-only device trees both list other inverters and omit the selected device.
+device page after removing it from the Hoymiles plant and waiting for discovery
+to confirm the change. Home Assistant accepts the deletion when the loaded and
+fresh device trees omit the selected inverter. For Home, they must agree on
+any storage and share another inverter or a confirmed gateway after the last
+inverter leaves. For Installer, both trees must be PV-only.
 This only removes the Home Assistant device and its entities.
 
 Open **Settings → Devices & services → Hoymiles S-Miles Home** and delete the
@@ -345,7 +346,7 @@ The cloud API is undocumented and can change. This project is not independently
 audited.
 
 [MIT license](LICENSE) · [Release notes](https://github.com/Phil-0805/hoymiles-home-assistant/releases) ·
-[Device test plan](docs/testing-0.5.0.de.md) · [Architecture and decisions](docs/architecture.md) · [MQTT investigation for v0.7.0](docs/roadmap-0.7.md)
+[Device test plan](docs/testing-0.5.0.de.md) · [Architecture and decisions](docs/architecture.md) · [Quality Scale audit](docs/quality-scale.md)
 
 ## Optional history sampling
 

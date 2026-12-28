@@ -1,9 +1,15 @@
 """App output-power setting, distinct from configuration 515's upper limit."""
 
+from __future__ import annotations
+
 import asyncio
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime
 import json
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import HomeAssistant
 
 from .cloud_json import setting_integer
 from .device_settings import DeviceSettings, settings_equal
@@ -15,7 +21,11 @@ from .inverter import (
 )
 
 
-def output_phases(data):
+if TYPE_CHECKING:
+    from .api import HoymilesHomeClient
+
+
+def output_phases(data: object) -> list[str]:
     if isinstance(data, str):
         # Some app responses encode this tiny flat array as JSON text. Keep its
         # decoder bounded without relaxing the HTTP client's object-root rule.
@@ -41,7 +51,7 @@ def output_phases(data):
     return sorted(data)
 
 
-def validate_output_settings(settings):
+def validate_output_settings(settings: object) -> dict[str, Any]:
     if not isinstance(settings, dict):
         raise HoymilesConnectionError("Output power settings are unavailable")
     phases = output_phases(settings.get("phases"))
@@ -77,8 +87,8 @@ def validate_output_settings(settings):
     }
 
 
-def parse_output_settings(data, phases):
-    phases = output_phases(phases)
+def parse_output_settings(data: object, phase_data: object) -> dict[str, Any]:
+    phases = output_phases(phase_data)
     if not isinstance(data, dict):
         raise HoymilesSettingsError(
             "invalid_output_settings", "Output power settings are unavailable", data
@@ -109,8 +119,8 @@ def parse_output_settings(data, phases):
         ) from None
 
 
-def output_write_data(settings, value):
-    settings = validate_output_settings(settings)
+def output_write_data(raw_settings: object, value: int) -> dict[str, int]:
+    settings = validate_output_settings(raw_settings)
     if type(value) is not int or not 100 <= value <= settings["limits"]["total"]:
         raise HoymilesConnectionError(
             "Output power must be within the freshly reported range"
@@ -138,18 +148,32 @@ class OutputPowerSettings(DeviceSettings):
     """Reuse scheduled reads and cooldowns; preserve current phase settings."""
 
     def __init__(
-        self, *args, get_inverters=None, get_live_state=None, confirmed_pv_only=None
-    ):
-        super().__init__(*args, features=("output_power",))
-        self.output = None
-        self.confirmed_target = None
+        self,
+        hass: HomeAssistant,
+        client: HoymilesHomeClient,
+        station_id: int,
+        enabled: bool,
+        get_tree: Callable[[], object],
+        may_write: Callable[[], bool],
+        on_update: Callable[[], None],
+        *,
+        get_inverters: Callable[[], list[dict[str, Any]]] | None = None,
+        get_live_state: Callable[[], str | None] | None = None,
+        confirmed_pv_only: Callable[[], bool] | None = None,
+    ) -> None:
+        super().__init__(
+            hass, client, station_id, enabled, get_tree, may_write, on_update,
+            features=("output_power",),
+        )
+        self.output: dict[str, Any] | None = None
+        self.confirmed_target: dict[str, Any] | None = None
         self.get_inverters = get_inverters or list
         self.get_live_state = get_live_state or (lambda: None)
         self.confirmed_pv_only = confirmed_pv_only or (lambda: False)
-        self._rejected_read_target = None
+        self._rejected_read_target: dict[str, Any] | None = None
 
     @property
-    def polling_paused(self):
+    def polling_paused(self) -> bool:
         # No clock/zero-power heuristic, and never extend this gate to storage.
         target = self._target("output_power")
         state = self.get_live_state()
@@ -159,17 +183,17 @@ class OutputPowerSettings(DeviceSettings):
             and self._rejected_read_target == target
         )
 
-    def available(self, feature):
+    def available(self, feature: str) -> bool:
         return not self.polling_paused and super().available(feature)
 
-    def _defer_read(self, feature):
+    def _defer_read(self, feature: str) -> bool:
         if self.polling_paused:
             self.status[feature] = "waiting_for_live"
             self._clear_read_retry(feature)
             return True
         return False
 
-    def start(self):
+    def start(self) -> asyncio.Task[bool] | None:
         if not self.enabled or self.stopped or not self.may_write():
             return None
         previous = self.status.get("output_power")
@@ -184,7 +208,7 @@ class OutputPowerSettings(DeviceSettings):
         # Keep the previous deadline: recovery must not accelerate polling.
         return super().start()
 
-    async def async_refresh(self):
+    async def async_refresh(self) -> bool:
         if (
             self.enabled
             and not self.stopped
@@ -195,7 +219,7 @@ class OutputPowerSettings(DeviceSettings):
             return False
         return await super().async_refresh()
 
-    def _control_target(self, feature):
+    def _control_target(self, feature: str) -> dict[str, Any] | None:
         tree = self.get_tree()
         standalone = standalone_output_target(
             tree, self.get_inverters(), station_id=self.station_id
@@ -204,7 +228,7 @@ class OutputPowerSettings(DeviceSettings):
             return {"station_id": self.station_id, **standalone}
         return super()._target(feature)
 
-    def _target(self, feature):
+    def _target(self, feature: str) -> dict[str, Any] | None:
         target = self._control_target(feature)
         if target is not None or not self.confirmed_pv_only():
             return target
@@ -220,21 +244,23 @@ class OutputPowerSettings(DeviceSettings):
         }
 
     @property
-    def read_only(self):
+    def read_only(self) -> bool:
         return (self._target("output_power") or {}).get("read_only") is True
 
     @staticmethod
-    def _is_hiflow_target(target):
+    def _is_hiflow_target(target: dict[str, Any] | None) -> bool:
         return (
             target is not None
             and target.get("inverter", {}).get("model") == HIFLOW_800_MODEL
         )
 
     @property
-    def uses_percentage(self):
+    def uses_percentage(self) -> bool:
         return self._is_hiflow_target(self._control_target("output_power"))
 
-    async def _read(self, feature, target=None):
+    async def _read(
+        self, feature: str, target: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         read_target = deepcopy(target if target is not None else self._target(feature))
         try:
             if self._is_hiflow_target(read_target):
@@ -255,13 +281,13 @@ class OutputPowerSettings(DeviceSettings):
                 self._rejected_read_target = read_target
             raise
 
-    def _store(self, feature, value):
+    def _store(self, feature: str, value: dict[str, Any]) -> None:
         self._rejected_read_target = None
         self.output = deepcopy(value)
         self.confirmed_target = deepcopy(self.target)
         self._mark_readable(feature)
 
-    def display_status(self):
+    def display_status(self) -> str:
         """A confirmed setting can outlive a failed read, bound to its target.
 
         This is presentation only. Every change still runs the existing locked
@@ -280,13 +306,13 @@ class OutputPowerSettings(DeviceSettings):
             return "unavailable"
         return "current" if self.available("output_power") else "last_confirmed"
 
-    def confirmed_age_seconds(self):
+    def confirmed_age_seconds(self) -> int | None:
         stamp = self.updated.get("output_power")
         if stamp is None:
             return None
         return max(0, min(2**31 - 1, int((datetime.now(UTC) - stamp).total_seconds())))
 
-    async def async_set_power(self, value, *, percentage=False):
+    async def async_set_power(self, value: int, *, percentage: bool = False) -> None:
         minimum, maximum = (2, 100) if percentage else (100, 2**31 - 1)
         if type(value) is not int or not minimum <= value <= maximum:
             raise HoymilesConnectionError("Output power is outside the allowed range")
@@ -313,7 +339,7 @@ class OutputPowerSettings(DeviceSettings):
                         "Output control target changed or is ambiguous"
                     )
 
-                def guard():
+                def guard() -> None:
                     self._check_controls()
                     if (
                         self.station_id != station_id

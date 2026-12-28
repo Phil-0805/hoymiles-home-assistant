@@ -204,7 +204,10 @@ def parse_battery_settings(result: Any) -> dict[str, Any]:
     return {
         "readable": True,
         "mode": mode,
-        "mode_name": BATTERY_MODE_NAMES.get(mode, f"Unknown ({mode})"),
+        "mode_name": (
+            BATTERY_MODE_NAMES.get(mode, f"Unknown ({mode})")
+            if mode is not None else "Unknown (None)"
+        ),
         "available_modes": sorted(modes),
         "available_mode_names": [
             BATTERY_MODE_NAMES.get(item, f"Unknown ({item})") for item in sorted(modes)
@@ -226,7 +229,7 @@ def _basic_tou_plan(plan: Any) -> dict[str, Any]:
         raise BatterySettingsError(
             "TOU basic plan must already be configured in the app"
         )
-    used_days = set()
+    used_days: set[int] = set()
     for group in plan["week"]:
         if not isinstance(group, dict):
             raise BatterySettingsError("Invalid TOU weekday group")
@@ -380,6 +383,7 @@ def parse_work_mode_settings(result: Any) -> dict[str, Any]:
             lower = candidate["reserve_soc"]
             if (
                 "soc_h" not in self_data
+                and isinstance(lower, (int, float))
                 and type(lower) in (int, float)
                 and 0 <= lower <= 100
                 and int(lower) == lower
@@ -434,7 +438,7 @@ def work_mode_upper_soc(settings: dict[str, Any]) -> int | None:
     return None
 
 
-def _setting_equal(actual: Any, expected: Any) -> bool:
+def _setting_equal(actual: object, expected: object) -> bool:
     """Compare complete values without treating boolean flags as numeric settings."""
     if isinstance(expected, dict):
         return (
@@ -486,7 +490,7 @@ def battery_setting_command_data(
 def battery_settings_attributes(settings: dict[str, Any]) -> dict[str, Any]:
     """Expose only known scalar settings, never cloud text or complete payloads."""
 
-    def numeric_fields(raw):
+    def numeric_fields(raw: object) -> dict[str, int | float]:
         if not isinstance(raw, dict):
             return {}
         result = {}

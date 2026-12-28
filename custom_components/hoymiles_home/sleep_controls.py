@@ -1,13 +1,43 @@
 """Explicit, command-only AC battery sleep/wake controls; no periodic reads."""
 
 import asyncio
+from collections.abc import Callable
 from copy import deepcopy
 import re
+from typing import Any, Protocol
 
 from .errors import HoymilesConnectionError, HoymilesSettingsError
 
 
-def assess_sleep_target(tree, station_id):
+class _BatterySleepClient(Protocol):
+    async def async_device_tree(self, station_id: int) -> object: ...
+
+    async def async_battery_sleep_command(
+        self, serial: str, sleep: bool, *, guard: Callable[[], None]
+    ) -> None: ...
+
+
+class _SleepControlContext(Protocol):
+    @property
+    def home_features(self) -> bool: ...
+
+    @property
+    def sleep_controls(self) -> bool: ...
+
+    @property
+    def controls_active(self) -> bool: ...
+
+    @property
+    def device_tree(self) -> object: ...
+
+    @property
+    def station_id(self) -> int: ...
+
+    @property
+    def client(self) -> _BatterySleepClient: ...
+
+
+def assess_sleep_target(tree: object, station_id: object) -> tuple[str | None, str]:
     """Return one valid type-12 controller and a fixed diagnostic reason."""
     if type(station_id) is not int or station_id <= 0:
         return None, "invalid_station"
@@ -59,7 +89,7 @@ def assess_sleep_target(tree, station_id):
     return target, "ready"
 
 
-def sleep_target(tree, station_id):
+def sleep_target(tree: object, station_id: int) -> str | None:
     """Return only the confirmed local controller address."""
     return assess_sleep_target(tree, station_id)[0]
 
@@ -67,16 +97,16 @@ def sleep_target(tree, station_id):
 class BatterySleepControls:
     """Serialize explicit commands and revalidate local context at every await."""
 
-    def __init__(self, coordinator):
+    def __init__(self, coordinator: _SleepControlContext) -> None:
         self.coordinator = coordinator
         self.lock = asyncio.Lock()
-        self.tasks = set()
+        self.tasks: set[asyncio.Task[Any]] = set()
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return self.availability_status() == "ready"
 
-    def availability_status(self):
+    def availability_status(self) -> str:
         """Explain button availability without exposing controller addresses."""
         c = self.coordinator
         if not c.home_features:
@@ -87,7 +117,7 @@ class BatterySleepControls:
             return "stopped"
         return assess_sleep_target(c.device_tree, c.station_id)[1]
 
-    async def async_command(self, sleep):
+    async def async_command(self, sleep: bool) -> None:
         c = self.coordinator
         if type(sleep) is not bool or not self.available:
             raise HoymilesSettingsError(
@@ -97,7 +127,7 @@ class BatterySleepControls:
         station_id, tree = c.station_id, deepcopy(c.device_tree)
         serial = sleep_target(tree, station_id)
 
-        def guard():
+        def guard() -> None:
             if (
                 not self.available
                 or c.station_id != station_id
@@ -109,6 +139,7 @@ class BatterySleepControls:
                 )
 
         task = asyncio.current_task()
+        assert task is not None
         self.tasks.add(task)
         try:
             async with self.lock, asyncio.timeout(90):
@@ -117,7 +148,7 @@ class BatterySleepControls:
                 # No settings snapshot is invented for these one-shot commands.
                 fresh_tree = await c.client.async_device_tree(station_id)
                 guard()
-                if sleep_target(fresh_tree, station_id) != serial:
+                if serial is None or sleep_target(fresh_tree, station_id) != serial:
                     raise HoymilesSettingsError(
                         "no_unique_target",
                         "Fresh battery controller identity was not confirmed",
@@ -131,7 +162,7 @@ class BatterySleepControls:
         finally:
             self.tasks.discard(task)
 
-    async def async_shutdown(self):
+    async def async_shutdown(self) -> None:
         tasks = tuple(self.tasks)
         for task in tasks:
             task.cancel()

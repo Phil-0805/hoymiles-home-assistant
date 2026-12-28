@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from homeassistant.components.number import NumberDeviceClass, NumberEntity
 from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
@@ -10,10 +12,11 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID, DOMAIN, HIFLOW_OUTPUT_POWER_ACTION
-from .coordinator import HoymilesConfigEntry
-from .device_settings import OFF_DELAY_FIELDS, OFF_DELAY_NEVER
+from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
+from .device_settings import OFF_DELAY_FIELDS, OFF_DELAY_NEVER, DeviceSettings
 from .device_settings_entity import DeviceSettingsEntity
 from .errors import HoymilesError
+from .output_power import OutputPowerSettings
 
 # Settings managers serialize writes and share the account request budget.
 PARALLEL_UPDATES = 0
@@ -89,7 +92,7 @@ class HoymilesBatteryReserveSocNumber(HoymilesEntity, NumberEntity):
     _attr_native_max_value = 100
     _attr_native_step = 1
 
-    def __init__(self, coordinator, entry) -> None:
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         super().__init__(coordinator)
         station_id = entry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{entry.entry_id}_battery_{self._setting_key}_control"
@@ -145,7 +148,10 @@ class HoymilesDeviceSettingNumber(DeviceSettingsEntity, NumberEntity):
     _attr_native_min_value = 0
     _attr_native_step = 1
 
-    def __init__(self, coordinator, entry, key, field, maximum, unit):
+    def __init__(
+        self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry,
+        key: str, field: str, maximum: int, unit: str,
+    ) -> None:
         super().__init__(coordinator, entry, key)
         self.field = field
         self._attr_native_max_value = maximum
@@ -154,7 +160,7 @@ class HoymilesDeviceSettingNumber(DeviceSettingsEntity, NumberEntity):
             self._attr_device_class = NumberDeviceClass.DURATION
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return (
             super().available
             and self.field in self.values
@@ -165,7 +171,7 @@ class HoymilesDeviceSettingNumber(DeviceSettingsEntity, NumberEntity):
         )
 
     @property
-    def native_value(self):
+    def native_value(self) -> int | None:
         value = self.values.get(self.field)
         if value is None or (
             self.field in OFF_DELAY_FIELDS and value == OFF_DELAY_NEVER
@@ -173,7 +179,7 @@ class HoymilesDeviceSettingNumber(DeviceSettingsEntity, NumberEntity):
             return None
         return round(value * 100 / 255) if self.field == "ldb" else value
 
-    async def async_set_native_value(self, value):
+    async def async_set_native_value(self, value: float) -> None:
         if (
             isinstance(value, bool)
             or not isinstance(value, (int, float))
@@ -195,30 +201,32 @@ class HoymilesBatteryCutoffNumber(DeviceSettingsEntity, NumberEntity):
     _attr_device_class = NumberDeviceClass.BATTERY
     _attr_native_step = 1
 
-    def __init__(self, coordinator, entry, field):
+    def __init__(
+        self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry, field: str
+    ) -> None:
         self.field = field
         key = "battery_discharge_cutoff" if field == "sl" else "battery_charge_cutoff"
         super().__init__(coordinator, entry, key, "cutoffs")
 
     @property
-    def manager(self):
+    def manager(self) -> DeviceSettings:
         return self.coordinator.cutoff_settings
 
     @property
-    def native_value(self):
-        return (self.manager.cutoffs or {}).get(self.field)
+    def native_value(self) -> int | None:
+        return cast(int | None, (self.manager.cutoffs or {}).get(self.field))
 
     @property
-    def native_min_value(self):
-        lower = (self.manager.cutoffs or {}).get("sl", 10)
+    def native_min_value(self) -> int:
+        lower = cast(int, (self.manager.cutoffs or {}).get("sl", 10))
         return 10 if self.field == "sl" else max(50, lower + 10)
 
     @property
-    def native_max_value(self):
-        upper = (self.manager.cutoffs or {}).get("sh", 100)
+    def native_max_value(self) -> int:
+        upper = cast(int, (self.manager.cutoffs or {}).get("sh", 100))
         return min(70, upper - 10) if self.field == "sl" else 100
 
-    async def async_set_native_value(self, value):
+    async def async_set_native_value(self, value: float) -> None:
         if (
             type(value) not in (int, float)
             or not 10 <= value <= 100
@@ -232,26 +240,29 @@ class HoymilesBatteryCutoffNumber(DeviceSettingsEntity, NumberEntity):
 
 class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
     _attr_device_class: NumberDeviceClass | None = NumberDeviceClass.POWER
-    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_native_unit_of_measurement: str = UnitOfPower.WATT
     _attr_native_step = 1
     _attr_native_min_value = 100
     _percentage = False
 
-    def __init__(self, coordinator, entry, key="output_power_limit"):
+    def __init__(
+        self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry,
+        key: str = "output_power_limit",
+    ) -> None:
         super().__init__(coordinator, entry, key, "output_power")
 
-    def _output_for_unit(self):
+    def _output_for_unit(self) -> dict[str, Any]:
         output = self.manager.output or {}
         if (output.get("action") == HIFLOW_OUTPUT_POWER_ACTION) == self._percentage:
             return output
         return {}
 
     @property
-    def manager(self):
+    def manager(self) -> OutputPowerSettings:
         return self.coordinator.output_settings
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return (
             self.coordinator.last_update_success
             and self.controls_enabled
@@ -261,7 +272,7 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
         )
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, str | None]:
         stamp = self.manager.updated.get("output_power")
         return {
             "value_status": self.manager.display_status(),
@@ -269,16 +280,16 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
         }
 
     @property
-    def native_value(self):
-        return self._output_for_unit().get("values", {}).get("total")
+    def native_value(self) -> int | None:
+        return cast(int | None, self._output_for_unit().get("values", {}).get("total"))
 
     @property
-    def native_max_value(self):
+    def native_max_value(self) -> int:
         # HA requires a numeric bound even before the initial read. This
         # placeholder never enables a control or supplies a cloud capability.
-        return self._output_for_unit().get("limits", {}).get("total", 100)
+        return cast(int, self._output_for_unit().get("limits", {}).get("total", 100))
 
-    async def async_set_native_value(self, value):
+    async def async_set_native_value(self, value: float) -> None:
         minimum = self._attr_native_min_value
         maximum = 100 if self._percentage else 2**31 - 1
         if (
@@ -304,5 +315,5 @@ class HoymilesHiFlowOutputPowerNumber(HoymilesOutputPowerNumber):
     _attr_native_min_value = 2
     _percentage = True
 
-    def __init__(self, coordinator, entry):
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         super().__init__(coordinator, entry, "output_power_limit_percent")

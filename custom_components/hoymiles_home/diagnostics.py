@@ -1,9 +1,13 @@
 """Allowlisted telemetry diagnostics without account or device identifiers."""
 
+from typing import Any
+
 from homeassistant.core import HomeAssistant
 
 from .const import HIFLOW_OUTPUT_POWER_ACTION
 from .coordinator import HoymilesConfigEntry
+from .device_settings import DeviceSettings
+from .output_power import OutputPowerSettings
 from .inverter import (
     MODEL_DISCOVERY_REASONS,
     inverter_model,
@@ -22,7 +26,7 @@ from .telemetry import (
 from .errors import SETTINGS_ERROR_REASONS, SETTINGS_DIAGNOSTIC_FIELDS
 
 
-def _enduser_grid_diagnostics(direction):
+def _enduser_grid_diagnostics(direction: object) -> dict[str, object] | None:
     if not isinstance(direction, dict):
         return None
     flow = direction.get("flow")
@@ -39,13 +43,15 @@ def _enduser_grid_diagnostics(direction):
     }
 
 
-def _settings_error_diagnostics(manager, feature):
+def _settings_error_diagnostics(
+    manager: object, feature: str
+) -> dict[str, object] | None:
     errors = getattr(manager, "last_error", {})
     error = errors.get(feature) if isinstance(errors, dict) else None
     if not isinstance(error, dict):
         return None
     reason = error.get("reason")
-    result = {
+    result: dict[str, object] = {
         "reason": (
             reason
             if type(reason) is str and reason in SETTINGS_ERROR_REASONS
@@ -82,7 +88,7 @@ def _settings_error_diagnostics(manager, feature):
     return result
 
 
-def _cutoff_diagnostics(manager):
+def _cutoff_diagnostics(manager: DeviceSettings | None) -> dict[str, object]:
     """Only fixed status and cutoff percentages, never controller addresses."""
     statuses = {"pending", "disabled", "readable", "unavailable", "no_unique_target"}
     status = getattr(manager, "status", {}).get("cutoffs", "disabled")
@@ -102,7 +108,7 @@ def _cutoff_diagnostics(manager):
     }
 
 
-def _output_power_diagnostics(manager):
+def _output_power_diagnostics(manager: OutputPowerSettings | None) -> dict[str, object]:
     statuses = {
         "pending",
         "disabled",
@@ -143,7 +149,7 @@ def _output_power_diagnostics(manager):
     }
 
 
-def _device_settings_diagnostics(manager):
+def _device_settings_diagnostics(manager: DeviceSettings | None) -> dict[str, object]:
     statuses = {"pending", "disabled", "readable", "unavailable", "no_unique_target"}
     status = getattr(manager, "status", {})
     return {
@@ -167,7 +173,7 @@ def _device_settings_diagnostics(manager):
     }
 
 
-def _battery_diagnostics(settings: dict) -> dict:
+def _battery_diagnostics(settings: dict[str, Any]) -> dict[str, object]:
     """Export availability and selected numbers, never error text or payloads."""
     method = settings.get("request_method")
     active = settings.get("active_settings", {})
@@ -207,7 +213,7 @@ def _battery_diagnostics(settings: dict) -> dict:
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: HoymilesConfigEntry
-) -> dict:
+) -> dict[str, object]:
     """Expose selected numeric values; never export raw payloads or config data."""
     coordinator = entry.runtime_data
     profile = getattr(getattr(coordinator, "client", None), "profile", "home")
@@ -224,7 +230,7 @@ async def async_get_config_entry_diagnostics(
     inverters = []
     for inverter in coordinator.inverters:
         discovery = inverter.get("_model_discovery", {})
-        safe_discovery = {
+        safe_discovery: dict[str, str | bool] = {
             key: value
             for key, value in discovery.items()
             if key in {"result", "source", "web_tree", "detail"}

@@ -4,10 +4,10 @@ This HACS integration uses the [Home Assistant Core rules](https://contributors.
 
 | Tier | Status for v0.6.3 |
 | --- | --- |
-| Bronze | Setup, entity lifecycle and documentation are covered in the local audit. The Core brands rule still requires an upstream entry. |
+| Bronze | Setup, entity lifecycle and documentation are covered in the local audit. The HACS package provides local artwork. The upstream Core brands rule is part of Core integration onboarding. |
 | Silver | The local audit covers all ten rules, including reauthentication, unloading and per-module test coverage. |
-| Gold | Automatic device additions and removal of stale devices are partially supported. The audit treats network discovery and address updates as inapplicable to this cloud-only integration. |
-| Platinum | Asynchronous I/O and session injection are in place. Strict type checking covers 17 of 37 Python modules. |
+| Gold | Automatic inverter discovery and user-driven stale device removal are implemented for validated cloud inventories. The audit treats network discovery and address updates as inapplicable to this cloud-only integration. |
+| Platinum | Asynchronous I/O and session injection are in place. Strict type checking covers all 37 Python modules. |
 
 Each tier requires the preceding tiers. These are engineering milestones for the HACS integration and do not assign an official Core tier.
 
@@ -20,7 +20,7 @@ Each tier requires the preceding tiers. These are engineering milestones for the
 | `appropriate-polling` | [Request timing and retries](api-request-timing.md) and [user-facing intervals](../README.md#features). |
 | `runtime-data`, `common-modules` | The typed config entry owns the coordinator. Platforms share entity, transport and settings logic. |
 | `has-entity-name`, `entity-unique-id`, `entity-event-setup` | Platforms assign stable IDs, share a device-relative entity base and register entity listeners in the entity lifecycle. Platform-level discovery subscriptions are cleaned up with the config entry. |
-| `dependency-transparency`, `brands` | The manifest pins the public `argon2-cffi` dependency. The HACS package contains [brand assets](../custom_components/hoymiles_home/brand/). As of 2026-12-28, `hoymiles_home` has no entry in `home-assistant/brands` under `core_integrations/`, which the [Core brands rule](https://contributors.home-assistant.io/core/quality-scale/brands/) requires. |
+| `dependency-transparency`, `brands` | The manifest pins `argon2-cffi`, which ships `py.typed`. The HACS package contains [brand assets](../custom_components/hoymiles_home/brand/) for Home Assistant's custom integration branding support. The [Core brands rule](https://contributors.home-assistant.io/core/quality-scale/brands/) requires an upstream entry under `core_integrations/` when submitting an integration to Core. [Brands repository](https://github.com/home-assistant/brands#inner-workings) |
 | `docs-high-level-description`, `docs-installation-instructions`, `docs-removal-instructions` | [README](../README.md) and [German README](../README.de.md). |
 | `action-setup`, `docs-actions`, `docs-conditions`, `docs-triggers` | The integration defines no custom actions, conditions or triggers. Standard Home Assistant entity actions are documented alongside configuration and automation examples. |
 
@@ -41,8 +41,8 @@ Each tier requires the preceding tiers. These are engineering milestones for the
 | `devices`, `diagnostics` | Entities use station or inverter registry devices as appropriate. Model and identity details depend on device metadata. Exports use fixed diagnostic fields and redact account/device data. |
 | `docs-data-update`, `docs-examples`, `docs-known-limitations`, `docs-supported-devices`, `docs-supported-functions`, `docs-troubleshooting`, `docs-use-cases` | The [READMEs](../README.md) cover polling and freshness, supported setups, profile limitations, controls and a PV power automation. |
 | `discovery`, `discovery-update-info` | The setup flow lists stations after account sign-in and stores their station ID. The integration validates and refreshes the cloud-provided Live URI. There is no local device address for Home Assistant to discover or update. [Discovery rule](https://contributors.home-assistant.io/core/quality-scale/discovery/), [address update rule](https://contributors.home-assistant.io/core/quality-scale/discovery-update-info/). |
-| `dynamic-devices` | Installer and read-only Home PV plants check for new inverters at most hourly while Live is available. Home also requires stable identities for all previously reported inverters. The sensor platform adds new PV inputs through its coordinator listener. Home replacements, hybrid plants and write-enabled Home entries still require a reload after topology changes. [Home APK and scheduling](android-app-protocol.md#device-discovery-for-v063) |
-| `stale-devices` | The Home Assistant device menu can remove an inverter owned by this entry when both the loaded and freshly read PV-only trees contain other validated inverters and omit the selected one. The registry performs the user-requested deletion. Hybrid plants and empty or ambiguous device trees still lack reliable removal evidence. |
+| `dynamic-devices` | Installer and Home check for inverters at most hourly while Live is available. Home supports additions in validated PV and hybrid trees, including entries with write controls enabled. Replacements and departures require two matching scheduled reads. Known storage must remain stable. The sensor platform adds PV inputs through its coordinator listener and recreates entities if a previously removed inverter returns. [Home APK and scheduling](android-app-protocol.md#device-discovery-for-v063) |
+| `stale-devices` | The Home Assistant device menu supports removing an inverter when the loaded and fresh trees both omit it. In Home, the trees must share a validated inverter or, after the last inverter leaves, a gateway or battery controller with the same serial. Any storage records must agree. Installer uses validated PV-only trees. The integration rechecks station ownership and active inverters after the cloud read. The registry performs the user-requested deletion. |
 | `entity-category`, `entity-device-class`, `entity-disabled-by-default` | Control and diagnostic entities use categories. Telemetry and compatible number controls use standard device classes, including battery SOC, watt output and timer duration. Raw battery status codes are disabled by default for new registry entries. Additional inverter detail, history and write controls are opt-in. |
 | `entity-translations`, `exception-translations`, `icon-translations` | English and German strings cover entities and action exceptions. `icons.json` holds the custom icons. |
 | `reconfiguration-flow` | The config entry menu can update account, password and app profile after validating access to the existing plant. The station and entity identities stay the same. |
@@ -52,10 +52,10 @@ Each tier requires the preceding tiers. These are engineering milestones for the
 
 The client uses asynchronous I/O (`async-dependency`) and receives the Home
 Assistant-managed web session (`inject-websession`). Platform setup and
-account/options flow entry points are typed. CI runs strict mypy on 17 modules
-covering energy, URL validation, cloud protocol and request pacing, diagnostics,
-device topology, telemetry decoders, and battery and PV polling.
-Imports outside that set are skipped. The [strict typing rule](https://contributors.home-assistant.io/core/quality-scale/strict-typing/) remains open until the entire integration is checked in strict mode.
+account/options flow entry points are typed. CI runs mypy against both Home
+Assistant versions in the test matrix, using their published type information.
+All 37 integration modules are checked in strict mode with [mypy.ini](../mypy.ini).
+The upstream `.strict-typing` entry is part of the [Core review workflow](https://contributors.home-assistant.io/core/quality-scale/strict-typing/).
 
 ## v0.6.3 issue triage
 

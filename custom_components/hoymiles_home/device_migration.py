@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Iterator, Set
 from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntryState
@@ -13,14 +14,16 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from .api import microinverters
 from .const import CONF_STATION_ID, DOMAIN
 from .errors import HoymilesError
-from .inverter import pv_only_topology
+from .inverter import home_confirms_inverter_absence, home_discovery_topology, pv_only_topology
 
 if TYPE_CHECKING:
     from .coordinator import HoymilesConfigEntry
 
 
 @callback
-def _remove_owned_entities(hass, entry, obsolete):
+def _remove_owned_entities(
+    hass: HomeAssistant, entry: HoymilesConfigEntry, obsolete: Set[tuple[str, str]]
+) -> None:
     """Remove exact identities only from this integration/config entry."""
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
@@ -29,7 +32,9 @@ def _remove_owned_entities(hass, entry, obsolete):
 
 
 @callback
-def async_remove_obsolete_charge_limit_entities(hass, entry):
+def async_remove_obsolete_charge_limit_entities(
+    hass: HomeAssistant, entry: HoymilesConfigEntry
+) -> None:
     """Remove only this entry's incorrect b2 number and matching sensor."""
     _remove_owned_entities(
         hass,
@@ -42,7 +47,9 @@ def async_remove_obsolete_charge_limit_entities(hass, entry):
 
 
 @callback
-def async_remove_obsolete_max_power_sensor(hass, entry):
+def async_remove_obsolete_max_power_sensor(
+    hass: HomeAssistant, entry: HoymilesConfigEntry
+) -> None:
     """Retire only this config entry's raw maximum-power diagnostic sensor."""
     _remove_owned_entities(
         hass, entry, {("sensor", f"{entry.entry_id}_battery_max_power")}
@@ -50,7 +57,9 @@ def async_remove_obsolete_max_power_sensor(hass, entry):
 
 
 @callback
-def async_remove_last_inverter_temperature_sensors(hass, entry):
+def async_remove_last_inverter_temperature_sensors(
+    hass: HomeAssistant, entry: HoymilesConfigEntry
+) -> None:
     """Retire only canonical b9 last-temperature IDs owned by this entry."""
     registry = er.async_get(hass)
     pattern = re.compile(
@@ -65,7 +74,7 @@ def async_remove_last_inverter_temperature_sensors(hass, entry):
             registry.async_remove(entity.entity_id)
 
 
-def _owned_device(device, entry_id):
+def _owned_device(device: dr.BaseDeviceEntry, entry_id: str) -> bool:
     # Never remove composite/shared devices. Older HA has a set of owners;
     # current HA stores one owner on each ordinary device entry.
     if type(device) is not dr.DeviceEntry:
@@ -76,12 +85,12 @@ def _owned_device(device, entry_id):
     )
 
 
-def _all_devices(registry):
+def _all_devices(registry: dr.DeviceRegistry) -> Iterator[dr.DeviceEntry]:
     # New HA exposes a collection; older versions expose a mapping of IDs.
-    return [
-        registry.async_get(item) if isinstance(item, str) else item
-        for item in registry.devices
-    ]
+    for item in registry.devices:
+        device = registry.async_get(item) if isinstance(item, str) else item
+        if device is not None:
+            yield device
 
 
 async def async_can_remove_inverter(
@@ -103,10 +112,14 @@ async def async_can_remove_inverter(
     station_id = entry.data[CONF_STATION_ID]
     inverter_id = int(match[1])
     tree = coordinator.device_tree
+    home = coordinator.home_features
     if (
         not coordinator.controls_active
         or coordinator.station_id != station_id
-        or not pv_only_topology(tree, station_id=station_id)
+        or not (
+            home_discovery_topology(tree, station_id=station_id)
+            if home else pv_only_topology(tree, station_id=station_id)
+        )
         or any(inverter["id"] == inverter_id for inverter in coordinator.inverters)
         or any(inverter["id"] == inverter_id for inverter in microinverters(tree))
     ):
@@ -114,7 +127,11 @@ async def async_can_remove_inverter(
     devices = dr.async_get(hass)
     expected_parent = (DOMAIN, f"station_{station_id}")
     parent = devices.async_get(device.via_device_id) if device.via_device_id else None
-    if parent is None or expected_parent not in parent.identifiers:
+    if (
+        parent is None
+        or not _owned_device(parent, entry.entry_id)
+        or expected_parent not in parent.identifiers
+    ):
         return False
     try:
         async with asyncio.timeout(12):
@@ -126,9 +143,17 @@ async def async_can_remove_inverter(
         and getattr(entry, "runtime_data", None) is coordinator
         and coordinator.controls_active
         and coordinator.station_id == station_id
+        and coordinator.home_features is home
         and coordinator.device_tree is tree
+        and all(inverter["id"] != inverter_id for inverter in coordinator.inverters)
         and devices.async_get(device.id) is device
-        and pv_only_topology(fresh, station_id=station_id)
+        and (current_parent := devices.async_get(parent.id)) is not None
+        and _owned_device(current_parent, entry.entry_id)
+        and expected_parent in current_parent.identifiers
+        and (
+            home_confirms_inverter_absence(tree, fresh, station_id, inverter_id)
+            if home else pv_only_topology(fresh, station_id=station_id)
+        )
         and all(inverter["id"] != inverter_id for inverter in microinverters(fresh))
         and not any(child.via_device_id == device.id for child in _all_devices(devices))
         and not any(
@@ -145,7 +170,9 @@ async def async_can_remove_inverter(
 
 
 @callback
-def async_migrate_battery_temperatures(hass, entry):
+def async_migrate_battery_temperatures(
+    hass: HomeAssistant, entry: HoymilesConfigEntry
+) -> None:
     """Reassign existing temperature entities, then remove only unused b4 devices."""
     devices, entities = dr.async_get(hass), er.async_get(hass)
     station_id = entry.data[CONF_STATION_ID]
