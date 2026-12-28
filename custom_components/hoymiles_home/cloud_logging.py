@@ -1,10 +1,12 @@
 """Cloud diagnostics made exclusively from fixed labels and bounded numbers."""
 
 import logging
+from collections.abc import Mapping
 
 from .const import (
     AUTH_BASE_URLS,
     DATA_BASE_URL,
+    ENDUSER_INVERTER_INDICATORS_URL,
     HIFLOW_OUTPUT_POWER_ACTION,
     STATION_FEATURES_URL,
     STATION_FIND_URL,
@@ -48,6 +50,7 @@ _KNOWN_STAGES.update(
         f"{DATA_BASE_URL}/pvm/api/0/station/find": "station_validation",
         f"{DATA_BASE_URL}/pvm/api/0/station/select_device_of_tree": "station_validation",
         f"{DATA_BASE_URL}/pvm-data/api/0/station/data/count_station_real_data": "station_realtime",
+        ENDUSER_INVERTER_INDICATORS_URL: "enduser_inverter_status",
         f"{DATA_BASE_URL}/pvmc/api/0/station/select_by_page_c": "station_discovery",
         f"{DATA_BASE_URL}/pvmc/api/0/station/select_device_c": "station_validation",
         f"{DATA_BASE_URL}/pvmc/api/0/station/get_sd_uri_c": "live_uri_mobile",
@@ -109,7 +112,7 @@ REASONS = frozenset(
 )
 
 
-def cloud_failure_reason(response):
+def cloud_failure_reason(response: Mapping[str, object]) -> str | None:
     """Recognize evidenced server errors without returning any server text."""
     status = response.get("status")
     if type(status) in (str, int) and str(status) == "0":
@@ -134,7 +137,7 @@ def cloud_failure_reason(response):
     return "cloud_rejected"
 
 
-def request_stage(url, payload=None, live_uri=None):
+def request_stage(url: str, payload: object = None, live_uri: str | None = None) -> str:
     """Match exact known routes/actions; never turn private input into labels."""
     if (
         url == STATION_COMMAND_URL
@@ -154,7 +157,7 @@ def request_stage(url, payload=None, live_uri=None):
     )
 
 
-def safe_code(value):
+def safe_code(value: object) -> int | str:
     if (
         isinstance(value, str)
         and value.isascii()
@@ -165,7 +168,7 @@ def safe_code(value):
     return value if type(value) is int and 0 <= value <= 999999 else "unavailable"
 
 
-def value_kind(value):
+def value_kind(value: object) -> str:
     """Only fixed type labels; no repr, arbitrary class names or field values."""
     return {
         dict: "object",
@@ -178,7 +181,7 @@ def value_kind(value):
     }.get(type(value), "other")
 
 
-def work_mode_response_summary(result):
+def work_mode_response_summary(result: object) -> str:
     """Summarize unwrapped action-83 results without plans or private values."""
     result = result if isinstance(result, dict) else {}
     data = result.get("data")
@@ -186,7 +189,7 @@ def work_mode_response_summary(result):
     tou = fields.get("k_3")
     tou_fields = tou if isinstance(tou, dict) else {}
 
-    def known(value, allowed):
+    def known(value: object, allowed: tuple[int, ...]) -> int | str:
         return value if type(value) is int and value in allowed else "unavailable"
 
     return (
@@ -200,10 +203,10 @@ def work_mode_response_summary(result):
     )
 
 
-def live_response_summary(payload):
+def live_response_summary(payload: object) -> str:
     """Describe the actual live acceptance criteria, without exposing measurements."""
 
-    def field_kind(key):
+    def field_kind(key: str) -> str:
         return (
             value_kind(payload[key])
             if isinstance(payload, dict) and key in payload
@@ -232,7 +235,7 @@ def live_response_summary(payload):
     )
 
 
-def response_summary(response):
+def response_summary(response: object) -> str:
     """Do not include values, arbitrary keys, server messages, addresses or counts."""
     response = response if isinstance(response, dict) else {}
     data = response.get("data")
@@ -253,12 +256,12 @@ def response_summary(response):
 class CloudDiagnosticError(HoymilesConnectionError):
     """A fixed reason attached to an already sanitized public exception message."""
 
-    def __init__(self, reason, message):
+    def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason if reason in REASONS else "unexpected_response"
 
 
-def failure_reason(error):
+def failure_reason(error: object) -> str:
     if isinstance(error, CloudDiagnosticError):
         return error.reason
     if isinstance(error, HoymilesAuthError):
@@ -272,7 +275,7 @@ def failure_reason(error):
     return "unexpected_error"
 
 
-def log_failure(stage, error):
+def log_failure(stage: str, error: object) -> None:
     """Used by setup paths too; never interpolate exception text or traceback."""
     LOGGER.warning(
         "Cloud setup failed: stage=%s reason=%s",

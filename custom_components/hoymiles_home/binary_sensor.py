@@ -1,16 +1,14 @@
 """Binary sensors for Hoymiles S-Miles Home."""
 
-from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
-    BinarySensorEntity,
-)
+from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID
-from .coordinator import HoymilesConfigEntry
-from .device_settings import setting_integer
+from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
+from .cloud_json import setting_integer
 from .telemetry import number
 
 # The coordinator refreshes connectivity for the whole entry.
@@ -46,7 +44,7 @@ class HoymilesConnectedSensor(HoymilesEntity, BinarySensorEntity):
     _attr_translation_key = "connected"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
-    def __init__(self, coordinator, entry) -> None:
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         super().__init__(coordinator)
         station_id = entry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{entry.entry_id}_connected"
@@ -64,10 +62,11 @@ class HoymilesConnectedSensor(HoymilesEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         if not self.available:
             return None
-        return (self.coordinator.data or {}).get("live", {}).get("con") == 1
+        status: object = (self.coordinator.data or {}).get("live", {}).get("con")
+        return status == 1
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, str] | None:
         stamp = (self.coordinator.data or {}).get("live_last_confirmed_at")
         return {"last_confirmed_at": stamp.isoformat()} if stamp is not None else None
 
@@ -78,7 +77,7 @@ class HoymilesBatteryHeatingSensor(HoymilesEntity, BinarySensorEntity):
     _attr_translation_key = "battery_heating"
     _attr_device_class = BinarySensorDeviceClass.HEAT
 
-    def __init__(self, coordinator, entry) -> None:
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_battery_heating"
         self._attr_device_info = station_device_info(entry.data[CONF_STATION_ID])

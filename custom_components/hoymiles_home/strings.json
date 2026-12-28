@@ -14,6 +14,20 @@
           "client_profile": "Account type"
         }
       },
+      "reconfigure": {
+        "title": "Reconfigure the Hoymiles account",
+        "description": "Use an account that can already open this plant. The station ID, existing entities, and history are retained. The entities available depend on the selected account type.",
+        "data": {
+          "username": "Email",
+          "password": "Password",
+          "client_profile": "Account type"
+        },
+        "data_description": {
+          "username": "Enter the email address used to sign in to the selected Hoymiles app.",
+          "password": "Enter the current password for that account.",
+          "client_profile": "Choose the app that can already open this plant."
+        }
+      },
       "user": {
         "title": "Connect to S-Miles Home",
         "description": "Choose the account type matching your official app: S-Miles Home, S-Miles Installer or S-Miles Enduser. Installer and Enduser are experimental monitoring profiles without controls or additional device telemetry.",
@@ -50,6 +64,8 @@
       }
     },
     "error": {
+      "account_action_required": "Complete the required account step in the official Hoymiles app, then try again.",
+      "home_app_required": "Hoymiles requires S-Miles Home for this account.",
       "cannot_connect": "Could not connect to Hoymiles",
       "invalid_auth": "Hoymiles rejected authentication",
       "invalid_station": "No devices were found for this station ID. Check the number and account access.",
@@ -65,7 +81,16 @@
       "already_in_progress": "This station is already being configured."
     }
   },
+  "issues": {
+    "account_action_required": {"title": "Complete the Hoymiles account step", "description": "Open the official S-Miles Installer or S-Miles Enduser app that matches this entry, sign in, and complete the requested password or email step. Then reload this integration entry in Home Assistant. If the password or email changed, use Reconfigure to save the updated sign-in details first."},
+    "home_app_required": {
+      "title": "Select the S-Miles Home account type",
+      "description": "Hoymiles explicitly requires the S-Miles Home app for this account. Confirm that the plant opens in S-Miles Home, then open the integration entry menu under Settings → Devices & services, choose Reconfigure, and select S-Miles Home as the account type."
+    }
+  },
   "exceptions": {
+    "account_action_required": {"message": "Complete the required account step in the official Hoymiles app, then try again."},
+    "home_app_required": {"message": "Hoymiles requires S-Miles Home for this account."},
     "device_settings_refresh_failed": {"message": "Some requested settings could not be refreshed. Check the plant status in the Hoymiles app."},
     "invalid_reserve_soc": {"message": "Enter a whole reserve percentage from 10 to 100."},
     "invalid_device_setting_value": {"message": "Enter a whole number within the displayed range."},
@@ -92,6 +117,7 @@
       "battery_sleep": {"name": "Put battery to sleep"},
       "battery_wake": {"name": "Wake battery"},"refresh_battery_settings": {"name": "Refresh battery settings"}, "refresh_output_power": {"name": "Refresh output power settings"}, "refresh_battery_cutoffs": {"name": "Refresh battery cutoffs"}, "refresh_device_settings": {"name": "Refresh heating and display settings"}},
     "sensor": {
+      "enduser_inverter_operating_status": {"name": "Storage inverter operating status", "state": {"on_grid": "Grid-connected", "off_grid": "Off-grid", "bypass": "Bypass"}},
       "output_power_limit_read_only": {"name": "Output power limit (read-only)"},
       "pv_power_history": {"name": "PV power (history)"},
       "load_power_history": {"name": "Load power (history)"},
@@ -160,11 +186,13 @@
         "title": "Plant options",
         "description": "Compare the power directions with S-Miles Enduser or a grid meter before changing the correction.",
         "data_description": {
+          "enduser_inverter_status": "Read the reported operating mode of one storage inverter. Use the plant’s timezone for cloud timestamps.",
           "enduser_flow_direction": "Applies to new readings for this plant.",
           "history_interval": "Choose how often the optional history sensors publish a sample.",
           "station_timezone": "Use the plant’s timezone for daily energy totals."
         },
         "data": {
+          "enduser_inverter_status": "Read storage inverter operating status (experimental)",
           "enduser_flow_direction": "Power direction correction",
           "history_interval": "History sampling",
           "station_timezone": "Station timezone"

@@ -1,8 +1,8 @@
-# v0.7.0 planning: optional MQTT support
+# Archived MQTT investigation
 
 Maintainer request, 2026-11-05: investigate an optional MQTT connection alongside
-the existing cloud integration. On 2026-11-06 the maintainer moved this work to
-v0.7.0. This is a planned investigation, not a compatibility or release commitment.
+the existing cloud integration. MQTT is outside the current release scope.
+The references and notes below record the earlier investigation.
 
 References:
 - Community report: https://github.com/Phil-0805/hoymiles-home-assistant/issues/9#issuecomment-6664727610
@@ -24,7 +24,7 @@ that a retained or delayed message cannot revive an expired measurement or
 overwrite a fresher one. Verify transitions after disconnect and reconnect
 with synthetic messages and then against a supported device.
 
-## TODO
+## Open questions from the investigation
 
 - [ ] Record actual supported models, firmware versions and anonymized discovery
   examples. The guide alone does not prove support on every installed firmware.

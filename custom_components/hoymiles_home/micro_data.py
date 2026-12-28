@@ -1,5 +1,8 @@
 """Timestamped Home microinverter charts; distinct from Installer float64."""
 
+from collections.abc import Collection
+from typing import TypedDict
+
 from .protobuf import (
     ProtobufDecodeError,
     decode_line_chart,
@@ -14,11 +17,18 @@ MICRO_QUOTAS = {
 }
 
 
-def decode_micro_details(raw, device_ids, *, latest_time=None):
+class MicroDetails(TypedDict):
+    inverters: dict[int, dict[str, float | str]]
+
+
+def decode_micro_details(
+    raw: bytes, device_ids: Collection[int], *, latest_time: str | None = None
+) -> MicroDetails:
     """Keep exact device identities and each metric's own aligned sample time."""
     chart = decode_line_chart(raw)
     labels = chart_labels(chart)
-    result, seen = {}, set()
+    result: dict[int, dict[str, float | str]] = {}
+    seen: set[tuple[int, str]] = set()
     for series in chart["series"]:
         identity, key = series["device_id"], MICRO_QUOTAS.get(series["type"])
         if identity not in device_ids or key is None or series["port"] != 0:

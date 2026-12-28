@@ -4,6 +4,9 @@ Power is in W, energy in Wh. No Home relay codes or default measurements are
 invented. ES flow nodes: grid=1, battery=2, solar=4, load=10, charger=50.
 """
 
+from collections.abc import Mapping
+from typing import Any
+
 from .cloud_json import setting_integer
 from .cloud_logging import CloudDiagnosticError
 from .const import (
@@ -16,15 +19,18 @@ from .telemetry import number
 ES_CLASSIFICATIONS = frozenset({4, 5, 100})
 SUPPORTED_CLASSIFICATIONS = ES_CLASSIFICATIONS | {1}
 
+type DeviceNode = dict[str, Any]
+type Power = float | int
 
-def normalize_tree(tree):
+
+def normalize_tree(tree: object) -> list[DeviceNode]:
     """Canonicalize only app integer fields; retain all identity checks afterward."""
     if not isinstance(tree, list):
         raise CloudDiagnosticError(
             "invalid_enduser_tree", "Invalid Enduser device tree"
         )
-    result = []
-    pending = [(tree, result)]
+    result: list[DeviceNode] = []
+    pending: list[tuple[list[object], list[DeviceNode]]] = [(tree, result)]
     visited = 0
     while pending:
         nodes, destination = pending.pop()
@@ -40,8 +46,9 @@ def normalize_tree(tree):
                     normalized[key] = setting_integer(node[key], 2**31 - 1)
             children = node.get("children")
             if isinstance(children, list):
-                normalized["children"] = []
-                pending.append((children, normalized["children"]))
+                normalized_children: list[DeviceNode] = []
+                normalized["children"] = normalized_children
+                pending.append((children, normalized_children))
             elif children is not None:
                 raise CloudDiagnosticError(
                     "invalid_enduser_tree", "Invalid Enduser device children"
@@ -61,10 +68,10 @@ FLOW_STATES = frozenset(FLOW_DIRECTIONS) | {
 POWER_SIGNS = frozenset({"positive", "negative", "zero", "missing", "invalid"})
 
 
-def flow_direction_option(options):
+def flow_direction_option(options: Mapping[str, object]) -> str:
     """Keep the saved battery-only correction when upgrading an existing entry."""
     direction = options.get(CONF_ENDUSER_FLOW_DIRECTION)
-    if direction in ENDUSER_FLOW_DIRECTIONS:
+    if isinstance(direction, str) and direction in ENDUSER_FLOW_DIRECTIONS:
         return direction
     return (
         "reverse_battery"
@@ -73,7 +80,7 @@ def flow_direction_option(options):
     )
 
 
-def _flow_state(flows, node):
+def _flow_state(flows: object, node: int) -> str:
     """Classify direction without retaining any credentials or cloud payload."""
     if flows is None:
         return "missing"
@@ -99,7 +106,7 @@ def _flow_state(flows, node):
     return "in" if incoming else "out"
 
 
-def _power_sign(raw_value, power):
+def _power_sign(raw_value: object, power: Power | None) -> str:
     if power is None:
         return "missing" if raw_value is None else "invalid"
     if power == 0:
@@ -107,7 +114,7 @@ def _power_sign(raw_value, power):
     return "positive" if power > 0 else "negative"
 
 
-def _directed(value, direction):
+def _directed(value: Power | None, direction: int | None) -> Power | None:
     if value == 0:
         return 0
     if value is None or direction is None:
@@ -115,7 +122,9 @@ def _directed(value, direction):
     return abs(value) * direction
 
 
-def _grid_balance_corrections(grid, pv, load, battery):
+def _grid_balance_corrections(
+    grid: Power | None, pv: Power | None, load: Power | None, battery: Power | None
+) -> tuple[bool, bool]:
     """Return whether the grid and battery signs need correcting."""
     if not grid or pv is None or load is None or battery is None or pv < 0 or load < 0:
         return False, False
@@ -139,8 +148,12 @@ def _grid_balance_corrections(grid, pv, load, battery):
 
 
 def parse_live(
-    payload, classification, *, reverse_battery_flow=False, reverse_grid_flow=False
-):
+    payload: object,
+    classification: object,
+    *,
+    reverse_battery_flow: bool = False,
+    reverse_grid_flow: bool = False,
+) -> dict[str, Any]:
     """Normalize only the evidenced fields for the selected station schema."""
     if (
         type(classification) is not int
@@ -160,21 +173,22 @@ def parse_live(
     if connected and not isinstance(block, dict):
         raise CloudDiagnosticError("invalid_live_data", "Missing Enduser power block")
     block = block if isinstance(block, dict) else {}
-    result = {
+    power: dict[str, Power] = {}
+    result: dict[str, Any] = {
         "con": int(connected),
         "dly": number(payload.get("dly")),
-        "power": {},
+        "power": power,
         "_enduser_schema": "es" if es else "power",
     }
     pv = number(block.get("pp" if es else "pv"))
     # An explicit offline zero is valid; old nonzero offline values are not.
     if pv is not None and (connected or pv == 0):
-        result["power"]["pv"] = abs(pv)
+        power["pv"] = abs(pv)
     if not connected:
         return result
     load = number(block.get("lp" if es else "load"))
     if load is not None:
-        result["power"]["load"] = abs(load)
+        power["load"] = abs(load)
     flows = payload.get("flow")
     grid_flow = _flow_state(flows, 1)
     grid_direction = FLOW_DIRECTIONS.get(grid_flow)
@@ -191,8 +205,10 @@ def parse_live(
         battery_direction = FLOW_DIRECTIONS.get(battery_flow)
         if reverse_battery_flow and battery_direction is not None:
             battery_direction = -battery_direction
-        can_infer_from_balance = (
+        inferred_from_house_load = inferred_from_pv_and_house_load = False
+        if (
             battery_flow == "no_edge"
+            and isinstance(flows, list)
             and raw_grid == 0
             and ("sp" not in block or number(block["sp"]) == 0)
             and pv is not None
@@ -201,9 +217,7 @@ def parse_live(
             and load >= 0
             and battery_power is not None
             and battery_power != 0
-        )
-        inferred_from_house_load = inferred_from_pv_and_house_load = False
-        if can_infer_from_balance:
+        ):
             magnitude = abs(battery_power)
             balance = pv - load
             # Grid edges can occur at zero measured grid power. The balance
@@ -232,9 +246,9 @@ def parse_live(
             corrected_grid, corrected_battery = _grid_balance_corrections(
                 grid, pv, load, battery
             )
-        if corrected_grid:
+        if corrected_grid and grid is not None:
             grid = -grid
-        if corrected_battery:
+        if corrected_battery and battery is not None:
             battery = -battery
         result["_enduser_battery_direction"] = {
             "flow": battery_flow,
@@ -246,7 +260,7 @@ def parse_live(
         }
         if battery is not None:
             # Canonical battery power: charge positive, discharge negative.
-            result["power"]["bat"] = battery
+            power["bat"] = battery
             result["_enduser_activity"] = (
                 "charging" if battery > 0 else "discharging" if battery < 0 else "idle"
             )
@@ -260,11 +274,11 @@ def parse_live(
         if soc is not None and 0 <= soc <= 100:
             result["soc"] = soc
     if grid is not None:
-        result["power"]["grid"] = grid
+        power["grid"] = grid
     return result
 
 
-def parse_totals(payload):
+def parse_totals(payload: object) -> dict[str, Power]:
     """Keep explicit standard generation totals; never substitute ES counters."""
     if not isinstance(payload, dict):
         raise CloudDiagnosticError("unexpected_response", "Invalid Enduser totals")

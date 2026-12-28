@@ -1,11 +1,17 @@
 """Opt-in device settings and app battery cutoffs with complete readback."""
 
+from __future__ import annotations
+
 import asyncio
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 import json
 import logging
 import re
+from typing import TYPE_CHECKING, Any, TypeGuard, cast
+
+from homeassistant.core import HomeAssistant
 
 from .cloud_json import setting_integer
 from .errors import (
@@ -14,6 +20,9 @@ from .errors import (
     HoymilesRateLimitError,
     HoymilesSettingsError,
 )
+
+if TYPE_CHECKING:
+    from .api import HoymilesHomeClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,7 +40,7 @@ OFF_DELAY_NEVER = 65535
 OFF_DELAY_FIELDS = frozenset({"slot", "sot"})
 
 
-def read_retry_delay(error, attempts):
+def read_retry_delay(error: object, attempts: int) -> timedelta | None:
     """Never accelerate auth, rate, structural or rejected-redirect failures."""
     if (
         isinstance(
@@ -45,7 +54,7 @@ def read_retry_delay(error, attempts):
     return READ_RETRY_DELAYS[attempts]
 
 
-def lighting_integer(key, value):
+def lighting_integer(key: str, value: object) -> int | None:
     """Android LedTimeType.NONE uses a sentinel, not a duration in seconds."""
     if (
         key in OFF_DELAY_FIELDS
@@ -55,7 +64,7 @@ def lighting_integer(key, value):
     return setting_integer(value, LIGHT_FIELDS[key])
 
 
-def parse_cutoffs(data):
+def parse_cutoffs(data: object) -> dict[str, int]:
     """Android action 1537: explicit discharge/charge limits, never mode SOC."""
     lower = setting_integer(data.get("sl"), 70) if isinstance(data, dict) else None
     upper = setting_integer(data.get("sh"), 100) if isinstance(data, dict) else None
@@ -66,7 +75,7 @@ def parse_cutoffs(data):
     return {"sl": lower, "sh": upper}
 
 
-def device_address(value):
+def device_address(value: object) -> TypeGuard[str]:
     """Validate a hexadecimal controller or DTU address."""
     return (
         isinstance(value, str)
@@ -76,7 +85,9 @@ def device_address(value):
     )
 
 
-def light_target(tree, station_id, *, mobile_addressing=False):
+def light_target(
+    tree: object, station_id: int, *, mobile_addressing: bool = False
+) -> dict[str, str] | None:
     """Select one explicit AC battery controller, never guess among devices."""
     if type(station_id) is not int or station_id <= 0:
         return None
@@ -115,7 +126,7 @@ def light_target(tree, station_id, *, mobile_addressing=False):
     return target
 
 
-def parse_heating(data):
+def parse_heating(data: object) -> dict[str, int]:
     """This is permission to heat, not proof that the heater is active."""
     value = setting_integer(data.get("enable"), 1) if isinstance(data, dict) else None
     if value is None:
@@ -125,7 +136,7 @@ def parse_heating(data):
     return {"enable": value}
 
 
-def parse_lighting(data, target):
+def parse_lighting(data: object, target: dict[str, Any]) -> dict[str, Any]:
     """Keep the full private snapshot; expose only validated known fields."""
     if not isinstance(data, dict) or len(data) > 64:
         raise HoymilesSettingsError(
@@ -167,7 +178,7 @@ def parse_lighting(data, target):
     return {"values": values, "snapshot": snapshot}
 
 
-def light_update(settings, updates):
+def light_update(settings: dict[str, Any], updates: object) -> dict[str, Any]:
     if (
         not isinstance(updates, dict)
         or not updates
@@ -180,12 +191,12 @@ def light_update(settings, updates):
             raise HoymilesConnectionError(
                 "Light/display value is outside its supported range"
             )
-    snapshot = deepcopy(settings["snapshot"])
+    snapshot = deepcopy(cast(dict[str, Any], settings["snapshot"]))
     snapshot.update(updates)
     return snapshot
 
 
-def settings_equal(actual, expected):
+def settings_equal(actual: Any, expected: Any) -> bool:
     """Check complete settings, preserving numeric/boolean distinctions."""
     if type(actual) is not type(expected):
         return False
@@ -197,7 +208,7 @@ def settings_equal(actual, expected):
         return len(actual) == len(expected) and all(
             settings_equal(a, b) for a, b in zip(actual, expected)
         )
-    return actual == expected
+    return bool(actual == expected)
 
 
 class DeviceSettings:
@@ -205,16 +216,16 @@ class DeviceSettings:
 
     def __init__(
         self,
-        hass,
-        client,
-        station_id,
-        enabled,
-        get_tree,
-        may_write,
-        on_update,
+        hass: HomeAssistant,
+        client: HoymilesHomeClient,
+        station_id: int,
+        enabled: bool,
+        get_tree: Callable[[], object],
+        may_write: Callable[[], bool],
+        on_update: Callable[[], None],
         *,
-        features=("heating", "lighting"),
-    ):
+        features: tuple[str, ...] = ("heating", "lighting"),
+    ) -> None:
         self.hass, self.client, self.station_id = hass, client, station_id
         self.enabled, self.get_tree, self.may_write, self.on_update = (
             enabled,
@@ -222,22 +233,24 @@ class DeviceSettings:
             may_write,
             on_update,
         )
-        self.heating, self.lighting, self.target = None, None, None
-        self.cutoffs = None
+        self.heating: dict[str, Any] | None = None
+        self.lighting: dict[str, Any] | None = None
+        self.target: dict[str, Any] | None = None
+        self.cutoffs: dict[str, Any] | None = None
         self.features = features
         self.status = {
             feature: "pending" if enabled else "disabled" for feature in features
         }
-        self.updated = {}
-        self.last_error = {}
+        self.updated: dict[str, datetime] = {}
+        self.last_error: dict[str, dict[str, object]] = {}
         self.lock = asyncio.Lock()
-        self.task = None
+        self.task: asyncio.Task[bool] | None = None
         self.stopped = False
         self.last_attempt = self.next_allowed = datetime.min.replace(tzinfo=UTC)
-        self.read_retry_at = {}
-        self.read_retry_count = {}
+        self.read_retry_at: dict[str, datetime] = {}
+        self.read_retry_count: dict[str, int] = {}
 
-    def available(self, feature):
+    def available(self, feature: str) -> bool:
         stamp = self.updated.get(feature)
         return (
             self.enabled
@@ -249,11 +262,11 @@ class DeviceSettings:
             and (feature == "heating" or self._target(feature) == self.target)
         )
 
-    def _check_controls(self):
+    def _check_controls(self) -> None:
         if not self.enabled or self.stopped or not self.may_write():
             raise HoymilesConnectionError("Device controls are disabled")
 
-    def start(self):
+    def start(self) -> asyncio.Task[bool] | None:
         now = datetime.now(UTC)
         if (
             not self.enabled
@@ -271,7 +284,7 @@ class DeviceSettings:
         )
         return self._start(due) if due else None
 
-    def _start(self, features=None):
+    def _start(self, features: tuple[str, ...] | None = None) -> asyncio.Task[bool]:
         if self.task is None or self.task.done():
             self.last_attempt = datetime.now(UTC)
             if features is None:
@@ -288,7 +301,7 @@ class DeviceSettings:
             )
         return self.task
 
-    async def async_refresh(self):
+    async def async_refresh(self) -> bool:
         if not self.enabled or self.stopped or not self.may_write():
             return False
         running = self.task is not None and not self.task.done()
@@ -302,7 +315,7 @@ class DeviceSettings:
             raise HoymilesConnectionError("Could not refresh the requested settings")
         return True
 
-    def _store(self, feature, value):
+    def _store(self, feature: str, value: dict[str, Any]) -> None:
         if feature == "heating":
             self.heating = value
         elif feature == "cutoffs":
@@ -311,18 +324,18 @@ class DeviceSettings:
             self.lighting = value
         self._mark_readable(feature)
 
-    def _mark_readable(self, feature):
+    def _mark_readable(self, feature: str) -> None:
         """Record one successful read and cancel its pending recovery attempt."""
         self.updated[feature] = datetime.now(UTC)
         self.status[feature] = "readable"
         self.last_error.pop(feature, None)
         self._clear_read_retry(feature)
 
-    def _clear_read_retry(self, feature):
+    def _clear_read_retry(self, feature: str) -> None:
         self.read_retry_at.pop(feature, None)
         self.read_retry_count.pop(feature, None)
 
-    def _schedule_read_retry(self, feature, error):
+    def _schedule_read_retry(self, feature: str, error: Exception) -> None:
         self.read_retry_at.pop(feature, None)
         count = self.read_retry_count.get(feature, 0)
         delay = read_retry_delay(error, count)
@@ -330,7 +343,7 @@ class DeviceSettings:
             self.read_retry_count[feature] = count + 1
             self.read_retry_at[feature] = datetime.now(UTC) + delay
 
-    def _failure(self, feature, error):
+    def _failure(self, feature: str, error: Exception) -> None:
         self.status[feature] = "unavailable"
         reason = (
             "rate_limited"
@@ -359,35 +372,39 @@ class DeviceSettings:
             self.paused_until = datetime.now(UTC) + timedelta(seconds=error.retry_after)
             self.next_allowed = max(self.next_allowed, self.paused_until)
 
-    async def _read(self, feature, target=None):
+    async def _read(
+        self, feature: str, target: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         if feature == "heating":
             return parse_heating(
                 await self.client.async_heating_settings(self.station_id)
             )
         if feature == "cutoffs":
             return parse_cutoffs(await self.client.async_cutoff_settings(target))
-        return parse_lighting(
-            await self.client.async_light_display_settings(self.station_id, target),
-            target,
-        )
+        lighting = await self.client.async_light_display_settings(self.station_id, target)
+        # The client validates the address before returning lighting settings.
+        assert target is not None
+        return parse_lighting(lighting, target)
 
-    def _target(self, feature):
+    def _target(self, feature: str) -> dict[str, Any] | None:
         return light_target(
             self.get_tree(), self.station_id, mobile_addressing=feature == "cutoffs"
         )
 
-    def _check_write_context(self, feature, station_id, target):
+    def _check_write_context(
+        self, feature: str, station_id: int, target: dict[str, Any] | None
+    ) -> None:
         self._check_controls()
         if self.station_id != station_id or (
             feature != "heating" and self._target(feature) != target
         ):
             raise HoymilesConnectionError("Device control target changed")
 
-    def _defer_read(self, feature):
+    def _defer_read(self, feature: str) -> bool:
         """Optional read-only gate, checked again after acquiring the lock."""
         return False
 
-    async def _async_refresh(self, features=None):
+    async def _async_refresh(self, features: tuple[str, ...] | None = None) -> bool:
         selected = self.features if features is None else features
         pending = set(selected)
         confirmed = set()
@@ -446,12 +463,12 @@ class DeviceSettings:
                 self.on_update()
         return bool(confirmed) and confirmed == set(selected)
 
-    async def async_set_heating(self, enabled):
+    async def async_set_heating(self, enabled: bool) -> None:
         if type(enabled) is not bool:
             raise HoymilesConnectionError("Invalid heating permission")
         await self._async_write("heating", {"enable": int(enabled)})
 
-    async def async_set_cutoff(self, field, value):
+    async def async_set_cutoff(self, field: str, value: int) -> None:
         if (
             field not in {"sl", "sh"}
             or type(value) is not int
@@ -462,7 +479,9 @@ class DeviceSettings:
             raise HoymilesConnectionError("Battery cutoffs are unavailable")
         await self._async_write("cutoffs", {field: value})
 
-    async def async_set_lighting(self, updates, *, turn_on=False):
+    async def async_set_lighting(
+        self, updates: dict[str, object], *, turn_on: bool = False
+    ) -> None:
         # Validate service values before any cloud request; recheck capability
         # against the fresh snapshot under the lock as well.
         if self.lighting is None:
@@ -476,7 +495,9 @@ class DeviceSettings:
             raise HoymilesConnectionError("Indicator strip is unavailable")
         await self._async_write("lighting", updates, turn_on=turn_on)
 
-    async def _async_write(self, feature, updates, *, turn_on=False):
+    async def _async_write(
+        self, feature: str, updates: dict[str, Any], *, turn_on: bool = False
+    ) -> None:
         if feature not in self.features:
             raise HoymilesConnectionError("Device setting control is disabled")
         try:
@@ -490,7 +511,7 @@ class DeviceSettings:
                         raise HoymilesConnectionError(
                             "Battery controller changed or is ambiguous"
                         )
-                def guard():
+                def guard() -> None:
                     self._check_write_context(feature, station_id, target)
 
                 fresh = await self._read(feature, target)
@@ -526,7 +547,7 @@ class DeviceSettings:
                     await self.client.async_write_light_display_settings(
                         station_id, target, expected, guard=guard
                     )
-                def matches(actual):
+                def matches(actual: dict[str, Any]) -> bool:
                     snapshot = actual["snapshot"] if feature == "lighting" else actual
                     return settings_equal(snapshot, expected)
 
@@ -547,7 +568,10 @@ class DeviceSettings:
             if not self.stopped:
                 self.on_update()
 
-    async def _async_readback_matches(self, feature, target, guard, matches):
+    async def _async_readback_matches(
+        self, feature: str, target: dict[str, Any] | None,
+        guard: Callable[[], None], matches: Callable[[dict[str, Any]], bool],
+    ) -> bool:
         """Check each confirmation read against the original write context."""
         for attempt in range(READBACK_ATTEMPTS):
             guard()
@@ -560,7 +584,7 @@ class DeviceSettings:
                 await asyncio.sleep(READBACK_DELAY)
         return False
 
-    async def async_shutdown(self):
+    async def async_shutdown(self) -> None:
         self.stopped = True
         self.read_retry_at.clear()
         if self.task and not self.task.done():

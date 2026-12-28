@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from .const import DEFAULT_PORT_COUNT
 
@@ -99,26 +99,55 @@ def inverter_ports(inverter: dict[str, Any]) -> range:
     return range(1, count + 1)
 
 
+class StandaloneInverter(TypedDict):
+    id: int
+    model: NotRequired[str]
+
+
+class StandaloneTarget(TypedDict):
+    inverter: StandaloneInverter
+    devices: tuple[tuple[int, int], ...]
+
+
 def standalone_hms_target(
-    tree: Any, enriched: Any = None, *, station_id: int | None = None
-) -> dict[str, Any] | None:
+    tree: object, enriched: object = None, *, station_id: int | None = None
+) -> StandaloneTarget | None:
     """Return a verified target; diagnostics use exactly the same assessment."""
     return standalone_hms_assessment(tree, enriched, station_id=station_id)[0]
 
 
-def _has_storage(value: Any) -> bool:
+def _has_storage(value: object) -> bool:
     """Treat storage anywhere in the tree as a veto, including conflicting metadata."""
     if isinstance(value, dict):
         return value.get("type") == 12 or any(_has_storage(v) for v in value.values())
     return isinstance(value, list) and any(_has_storage(v) for v in value)
 
 
-def pv_only_topology(tree: Any) -> bool:
+def pv_only_topology(tree: object, *, station_id: int | None = None) -> bool:
     """Check topology only, never infer a model or authorize a control target."""
+    return not _has_storage(tree) and _valid_device_topology(
+        tree, station_id=station_id, require_inverter=True
+    )
+
+
+def home_discovery_topology(tree: object, *, station_id: int) -> bool:
+    """Check that a Home tree is suitable for observing additions."""
+    return _valid_device_topology(
+        tree, station_id=station_id, require_inverter=False, allow_storage=True
+    )
+
+
+def _valid_device_topology(
+    tree: object,
+    *,
+    station_id: int | None,
+    require_inverter: bool,
+    allow_storage: bool = False,
+) -> bool:
     identities = set()
     inverters = 0
 
-    def visit(nodes):
+    def visit(nodes: object) -> bool:
         nonlocal inverters
         if not isinstance(nodes, list) or not nodes:
             return False
@@ -128,10 +157,23 @@ def pv_only_topology(tree: Any) -> bool:
             kind, identity = node.get("type"), node.get("id")
             if (
                 type(kind) is not int
-                or kind not in (1, 2, 3)
+                or (kind not in (1, 2, 3) and not (allow_storage and kind == 12))
                 or type(identity) is not int
                 or identity <= 0
                 or (kind, identity) in identities
+                or (
+                    station_id is not None
+                    and any(
+                        key in node
+                        and (type(node[key]) is not int or node[key] != station_id)
+                        for key in ("sid", "station_id")
+                    )
+                )
+            ):
+                return False
+            if kind == 12 and (
+                not isinstance(serial := node.get("sn"), str)
+                or not re.fullmatch(r"[0-9A-Fa-f]{12,24}", serial)
             ):
                 return False
             identities.add((kind, identity))
@@ -142,17 +184,127 @@ def pv_only_topology(tree: Any) -> bool:
                     return False
         return True
 
-    return not _has_storage(tree) and visit(tree) and inverters > 0
+    return visit(tree) and (inverters > 0 or not require_inverter)
+
+
+def home_inverter_update(
+    previous: list[dict[str, Any]], current: list[dict[str, Any]], station_id: int
+) -> tuple[list[dict[str, Any]], set[int]] | None:
+    """Find additions and departures while preserving known device identities."""
+    if not (
+        home_discovery_topology(previous, station_id=station_id)
+        and home_discovery_topology(current, station_id=station_id)
+    ):
+        return None
+
+    old, new = _device_index(previous), _device_index(current)
+    old_storage = {key: node for key, node in old.items() if key[0] == 12}
+    new_storage = {key: node for key, node in new.items() if key[0] == 12}
+    if old_storage != new_storage:
+        return None
+    if not old_storage and (_has_storage(previous) or _has_storage(current)):
+        return None
+    old_inverters = {key: node for key, node in old.items() if key[0] == 3}
+    new_inverters = {key: node for key, node in new.items() if key[0] == 3}
+    departed = old_inverters.keys() - new_inverters.keys()
+    if departed and (
+        (not new_inverters and not _shared_gateway(old, new))
+        or not all(_has_device_serial(old_inverters[key]) for key in departed)
+        or not all(_has_device_serial(node) for node in new_inverters.values())
+    ):
+        return None
+    # For hybrid trees and a first connection, confirm the controllers as
+    # well. A departure may only remove an inverter with a known serial.
+    retained = old if old_storage or not old_inverters or departed else old_inverters
+    if any(
+        identity not in new or node.get("sn") != new[identity].get("sn")
+        for identity, node in retained.items() if identity not in departed
+    ):
+        return None
+    serials = {_discovery_serial(old_inverters[key]["sn"]) for key in departed}
+    additions = []
+    for identity, node in new_inverters.items():
+        serial = node.get("sn")
+        if serial is not None:
+            if not isinstance(serial, str):
+                return None
+            serial = _discovery_serial(serial)
+            if serial:
+                if serial in serials:
+                    return None
+                serials.add(serial)
+        if identity not in old_inverters:
+            additions.append(node)
+    return additions, {identity for _, identity in departed}
+
+
+def _discovery_serial(serial: object) -> str:
+    return serial.strip().casefold() if isinstance(serial, str) else ""
+
+
+def _has_device_serial(node: dict[str, Any]) -> bool:
+    serial = _discovery_serial(node.get("sn"))
+    return bool(re.fullmatch(r"[0-9a-f]{12,24}", serial) and serial.strip("0") and serial.strip("f"))
+
+
+def _shared_gateway(
+    old: dict[tuple[int, int], dict[str, Any]], new: dict[tuple[int, int], dict[str, Any]]
+) -> bool:
+    return any(
+        key[0] in (1, 2, 12) and _has_device_serial(node) and node.get("sn") == new[key].get("sn")
+        for key, node in old.items() if key in new
+    )
+
+
+def _device_index(tree: list[dict[str, Any]]) -> dict[tuple[int, int], dict[str, Any]]:
+    pending = list(tree)
+    result = {}
+    while pending:
+        node = pending.pop()
+        result[(node["type"], node["id"])] = node
+        pending.extend(node.get("devices") or [])
+        pending.extend(node.get("children") or [])
+    return result
+
+
+def home_confirms_inverter_absence(
+    previous: list[dict[str, Any]], current: list[dict[str, Any]],
+    station_id: int, inverter_id: int,
+) -> bool:
+    """Use stable neighboring identities to corroborate a missing inverter."""
+    if not (
+        home_discovery_topology(previous, station_id=station_id)
+        and home_discovery_topology(current, station_id=station_id)
+    ):
+        return False
+    old, new = _device_index(previous), _device_index(current)
+    absent = (3, inverter_id)
+    if absent in old or absent in new:
+        return False
+    old_storage = {key: node for key, node in old.items() if key[0] == 12}
+    new_storage = {key: node for key, node in new.items() if key[0] == 12}
+    if old_storage != new_storage:
+        return False
+    if not old_storage and (_has_storage(previous) or _has_storage(current)):
+        return False
+    if not any(key[0] == 3 for key in old.keys() | new.keys()):
+        return _shared_gateway(old, new)
+    return any(
+        key[0] == 3 and node.get("sn") == new[key].get("sn")
+        for key, node in old.items() if key in new
+    )
 
 
 def standalone_hms_assessment(
-    tree: Any, enriched: Any = None, *, station_id: int | None = None
-) -> tuple[dict | None, str]:
+    tree: object, enriched: object = None, *, station_id: int | None = None
+) -> tuple[StandaloneTarget | None, str]:
     """Recognize one explicit HMS with optional DTU/repeater nodes."""
     return _standalone_assessment(tree, enriched, station_id=station_id)
 
 
-def standalone_output_target(tree, enriched, *, station_id):
+def standalone_output_target(
+    tree: object, enriched: object, *, station_id: int
+) -> StandaloneTarget | None:
     """Recognize a standalone inverter with a known output protocol."""
     target, _ = _standalone_assessment(
         tree, enriched, station_id=station_id, allow_hiflow=True
@@ -160,7 +312,9 @@ def standalone_output_target(tree, enriched, *, station_id):
     return target
 
 
-def standalone_pv_read_target(tree, *, station_id):
+def standalone_pv_read_target(
+    tree: object, *, station_id: int
+) -> StandaloneTarget | None:
     """Validate a single inverter for a station read without assuming its model."""
     target, _ = _standalone_assessment(
         tree, None, station_id=station_id, topology_only=True
@@ -169,18 +323,23 @@ def standalone_pv_read_target(tree, *, station_id):
 
 
 def _standalone_assessment(
-    tree, enriched, *, station_id, allow_hiflow=False, topology_only=False
-):
-    inverters = []
-    identities = set()
+    tree: object,
+    enriched: object,
+    *,
+    station_id: int | None,
+    allow_hiflow: bool = False,
+    topology_only: bool = False,
+) -> tuple[StandaloneTarget | None, str]:
+    inverters: list[StandaloneInverter] = []
+    identities: set[tuple[int, int]] = set()
     reason = "no_inverter"
 
-    def supported(model):
+    def supported(model: str) -> bool:
         return bool(_HMS_MODEL.fullmatch(model)) or (
             allow_hiflow and model == HIFLOW_800_MODEL
         )
 
-    def model_for(node):
+    def model_for(node: dict[str, Any]) -> str | None:
         nonlocal reason
         model = inverter_model(node)
         if supported(model):
@@ -220,7 +379,7 @@ def _standalone_assessment(
         reason = "unsupported_model"
         return model if supported(model) else None
 
-    def visit(nodes):
+    def visit(nodes: object) -> bool:
         nonlocal reason
         if not isinstance(nodes, list) or not nodes:
             reason = "invalid_children"
@@ -247,7 +406,7 @@ def _standalone_assessment(
                 return False
             identities.add((kind, identity))
             if kind == 3:
-                inverter = {"id": identity}
+                inverter: StandaloneInverter = {"id": identity}
                 if not topology_only:
                     model = model_for(node)
                     if model is None:

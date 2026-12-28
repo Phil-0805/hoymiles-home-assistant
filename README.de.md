@@ -41,6 +41,12 @@ Falls die Anlagensuche nicht verfügbar ist, die numerische Station-ID manuell
 eingeben. Siehe [Station-ID finden](#station-id-finden). Bei Updates müssen
 vorhandene Integration und Entitäten nicht neu angelegt werden.
 
+Ab v0.7.0b1 lassen sich Konto, Passwort und App-Profil einer bestehenden Anlage unter
+**Einstellungen → Geräte & Dienste** im Menü des Integrationseintrags über
+**Neu konfigurieren** ändern. Das neue Konto muss Zugriff auf dieselbe Anlage
+haben. Home Assistant behält den Eintrag und seinen Verlauf. Welche Entitäten
+verfügbar sind, hängt vom Kontoprofil und von den Gerätefunktionen ab.
+
 ## Kontoprofile
 
 **S-Miles Home, S-Miles Installer und S-Miles Enduser sind unterschiedliche Apps.**
@@ -95,6 +101,8 @@ Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home → Konfig
 | **Aufwecken und Ruhezustand der AC-Batterie erlauben (Beta)** | Zwei separate Buttons bei genau einem erkannten AC-Batteriecontroller; Home-Profil |
 | **Zusätzliche Wechselrichter-Messwerte** | Optionale Wechselrichtertemperatur, Frequenz und AC-Spannung, soweit verfügbar |
 | **Quelle der PV-Leistung** | Automatisch verwendet `pv2`, sofern geliefert, sonst `pv`. Eines der Cloud-Felder erst nach Vergleich mit der App fest auswählen. Null ist ein gültiger Messwert. Verfügbar für Home und Installer. |
+| **Flussrichtung** | Nur Enduser. Die Vorgabe beibehalten, solange der Vergleich mit der App keine umgekehrten Batterie- oder Netzwerte zeigt. Bei Bedarf die passende Korrektur für die Anlage auswählen. |
+| **Betriebsstatus des Speicherwechselrichters (experimentell)** | Nur Enduser, standardmäßig aus. Liest bei genau einem unterstützten Speicherwechselrichter höchstens einmal pro Minute den gemeldeten Betriebsmodus. Zum Vergleich die Wechselrichtertabelle in S-Miles Cloud öffnen. [Details und Grenzen](docs/login-and-eps-review-0.6.3.md#trying-the-beta-sensor) |
 | **Zeitzone der Anlage** | Bestimmt die Tagesgrenze für Energiewerte und das Datum für Diagrammabrufe. Standard ist die Zeitzone von Home Assistant. Bei Abweichung die lokale Zeitzone der Anlage wählen. |
 | **Historien-Abtastung** | Standardmäßig aus. Die optionalen Historiensensoren können Messwerte alle 10, 15, 30 oder 60 Sekunden veröffentlichen. Siehe die [Recorder-Anleitung](docs/history-sampling-usage.md#deutsch). |
 
@@ -119,7 +127,33 @@ Ruhezustand stoppt laut App Energieeingang und -ausgang und kann die Inselversor
   Obergrenze und die Netzeinspeisegrenze werden dadurch nicht verändert.
   Siehe [Details zur Ausgangsleistung](docs/output-power-settings.md).
 
+## Automationsbeispiel
+
+Die [Beispielautomation](README.md#automation-example) erstellt eine
+Home-Assistant-Benachrichtigung, wenn die gemessene PV-Leistung über 800 W
+steigt und fünf Minuten darüber bleibt. Im YAML die Beispiel-Entitäts-ID durch
+den eigenen Sensor **PV-Leistung** ersetzen und die Schwelle an die Anlage
+anpassen.
+
+Im Automationseditor stehen für freigegebene Steuerungen die üblichen
+Home-Assistant-Aktionen zur Verfügung, etwa **Zahl: Wert setzen** oder
+**Schaltfläche: Drücken**. Die verfügbaren Steuerungen und ihre Freigaben sind
+oben beschrieben.
+
+Mit dem experimentellen Enduser-Betriebsstatus kann eine Automation beim
+Wechsel zu `off_grid` über den gemeldeten Inselbetrieb informieren. Für eine
+Aussage über einen Netzausfall oder aktive Ersatzstromversorgung braucht es
+weitere Signale.
+
 ## Gerätekompatibilität
+
+Ab v0.7.0b1 prüft die Integration bei verfügbaren Live-Daten höchstens einmal
+pro Stunde, ob neue Wechselrichter hinzugekommen sind. Das gilt für Installer
+und für Home bei bestätigtem Gerätebaum, auch bei Hybridanlagen mit
+unverändertem Speicher. Der erste Wechselrichter kann automatisch erscheinen,
+wenn das vorhandene Gateway oder der Repeater weiterhin im Gerätebaum steht.
+Ein Austausch oder Ausbau muss bei zwei planmäßigen Abrufen übereinstimmend
+erkannt werden. Nach Änderungen am Speicher den Home-Eintrag neu laden.
 
 | Aufbau | Bisherige Bestätigung |
 | --- | --- |
@@ -212,6 +246,16 @@ Sind beide betroffen, kann eine gemeinsame Geräte-/Cloud-Störung vorliegen;
 die konkrete Ursache ist damit noch nicht geklärt. Nach einem vorübergehenden
 Startfehler kann das Nachladen der Einstellungen einige Minuten dauern.
 
+Ab v0.7.0b1 erscheint unter **Einstellungen → System → Reparaturen** ein Hinweis,
+wenn Hoymiles beim Start mit Installer oder Enduser ausdrücklich S-Miles Home
+verlangt. Lässt sich die Anlage in S-Miles Home öffnen, wähle für den bestehenden
+Eintrag über **Neu konfigurieren** den Kontotyp Home.
+
+Installer und Enduser können außerdem einen Passwort- oder E-Mail-Schritt in
+der offiziellen App verlangen. Schließe ihn dort ab und lade anschließend den
+Integrationseintrag neu. Falls sich E-Mail-Adresse oder Passwort geändert
+haben, speichere zuerst die neuen Zugangsdaten über **Neu konfigurieren**.
+
 Bei Loginmeldungen die genaue App nennen: **S-Miles Home**, **S-Miles Installer**
 oder **S-Miles Enduser**, außerdem das gewählte Kontoprofil. Ein Weblogin allein
 bestätigt keinen Zugriff über die Home-API. Unvollständige Cloud-Felder können
@@ -236,6 +280,16 @@ Releases den enthaltenen Ordner `custom_components/hoymiles_home` nach
 Integration unter **Geräte & Dienste** hinzufügen.
 
 ## Integration entfernen
+
+Ab v0.7.0b1 kannst du einen ausgemusterten Wechselrichter auf seiner Home-Assistant-
+Geräteseite löschen, nachdem du ihn aus der Hoymiles-Anlage entfernt hast und
+die Geräteerkennung den Ausbau bestätigt hat. Home Assistant erlaubt das
+Löschen, wenn das ausgewählte Gerät im geladenen und im frisch abgerufenen
+Gerätebaum fehlt. Bei Home müssen beide denselben Speicher und einen weiteren
+Wechselrichter bestätigen. Nach Ausbau des letzten Wechselrichters dient ein
+eindeutig wiedererkanntes Gateway oder Speichergerät zur Bestätigung. Bei
+Installer müssen beide Gerätebäume reine PV-Anlagen zeigen. Das Löschen
+betrifft nur das Gerät und seine Entitäten in Home Assistant.
 
 Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home** den
 Anlageneintrag über das Drei-Punkte-Menü löschen. Home Assistant entfernt die
@@ -302,7 +356,7 @@ Die Cloud-API ist undokumentiert und kann sich ändern. Das Projekt ist nicht
 unabhängig geprüft.
 
 [MIT-Lizenz](LICENSE) · [Release-Hinweise](https://github.com/Phil-0805/hoymiles-home-assistant/releases) ·
-[Gerätetestplan](docs/testing-0.5.0.de.md) · [Architektur und Entscheidungen (Englisch)](docs/architecture.md) · [MQTT-Prüfung für v0.7.0](docs/roadmap-0.7.md)
+[Gerätetestplan](docs/testing-0.5.0.de.md) · [Architektur und Entscheidungen (Englisch)](docs/architecture.md) · [Quality-Scale-Audit (Englisch)](docs/quality-scale.md)
 
 ## Optionale Historien-Abtastung
 

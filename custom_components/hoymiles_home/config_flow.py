@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from zoneinfo import available_timezones
 
-import voluptuous as vol
+if TYPE_CHECKING:
+    # Current Home Assistant exposes Probatio types and aliases voluptuous at
+    # runtime. Keep the compatible import for older Home Assistant versions.
+    import probatio as vol
+else:
+    import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
@@ -16,6 +22,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
     SelectSelector,
+    SelectOptionDict,
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
@@ -23,7 +30,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .api import HoymilesAuthError, HoymilesConnectionError, HoymilesHomeClient
+from .api import HoymilesHomeClient
 from .cloud_logging import log_failure
 from .const import (
     CLIENT_PROFILES,
@@ -32,6 +39,7 @@ from .const import (
     CONF_CLIENT_PROFILE,
     CONF_DEVICE_CONTROLS,
     CONF_ENDUSER_FLOW_DIRECTION,
+    CONF_ENDUSER_INVERTER_STATUS,
     CONF_HISTORY_INTERVAL,
     CONF_INVERTER_DETAILS,
     CONF_SLEEP_CONTROLS,
@@ -40,12 +48,17 @@ from .const import (
     DOMAIN,
     ENDUSER_FLOW_DIRECTIONS,
     HISTORY_INTERVALS,
+    SETUP_REPAIR_REASONS,
 )
 from .enduser import flow_direction_option
+from .errors import HoymilesAuthError, HoymilesConnectionError
 from .telemetry import PV_POWER_SOURCE, PV_POWER_SOURCES
 
+if TYPE_CHECKING:
+    from .coordinator import HoymilesConfigEntry
 
-def _profile_selector(default="home"):
+
+def _profile_selector(default: str = "home") -> dict[vol.Marker, object]:
     return {
         vol.Optional(CONF_CLIENT_PROFILE, default=default): SelectSelector(
             SelectSelectorConfig(
@@ -57,7 +70,7 @@ def _profile_selector(default="home"):
     }
 
 
-def _history_selector(options):
+def _history_selector(options: Mapping[str, object]) -> dict[vol.Marker, object]:
     """Keep sampling opt-in and use the same choices for every account profile."""
     value = options.get(CONF_HISTORY_INTERVAL, "off")
     default = value if isinstance(value, str) and value in HISTORY_INTERVALS else "off"
@@ -93,6 +106,8 @@ async def _async_has_station_access(
 
 def _station_error(error: HoymilesConnectionError) -> str:
     reason = getattr(error, "reason", None)
+    if isinstance(reason, str) and reason in SETUP_REPAIR_REASONS:
+        return reason
     if reason == "unsupported_profile_operation":
         return "unsupported_station"
     if reason in {
@@ -112,7 +127,7 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry):
+    def async_get_options_flow(config_entry: HoymilesConfigEntry) -> HoymilesHomeOptionsFlow:
         return HoymilesHomeOptionsFlow()
 
     def __init__(self) -> None:
@@ -120,20 +135,45 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._credentials: dict[str, str] = {}
         self._stations: list[dict[str, Any]] = []
 
-    async def async_step_reauth(self, entry_data) -> ConfigFlowResult:
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
         """Renew credentials on the existing entry, retaining all identities."""
         return await self.async_step_reauth_confirm()
 
-    async def async_step_reauth_confirm(self, user_input=None) -> ConfigFlowResult:
-        entry = self._get_reauth_entry()
-        errors = {}
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return await self._async_update_account(
+            self._get_reauth_entry(), "reauth_confirm", user_input
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the account used to access the configured plant."""
+        return await self._async_update_account(
+            self._get_reconfigure_entry(), "reconfigure", user_input
+        )
+
+    async def _async_update_account(
+        self,
+        entry: config_entries.ConfigEntry,
+        step_id: str,
+        user_input: dict[str, Any] | None,
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        reconfigure = step_id == "reconfigure"
         if user_input is not None:
             profile = user_input.get(
                 CONF_CLIENT_PROFILE, entry.data.get(CONF_CLIENT_PROFILE, "home")
             )
+            username = (
+                user_input[CONF_USERNAME].strip()
+                if reconfigure
+                else entry.data[CONF_USERNAME]
+            )
             client = HoymilesHomeClient(
                 async_get_clientsession(self.hass, verify_ssl=True),
-                entry.data[CONF_USERNAME],
+                username,
                 user_input[CONF_PASSWORD],
                 **({"profile": profile} if profile != "home" else {}),
             )
@@ -151,22 +191,33 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = _station_error(err)
             if not errors:
                 updates = {CONF_PASSWORD: user_input[CONF_PASSWORD]}
+                if reconfigure:
+                    updates[CONF_USERNAME] = username
                 if profile != "home" or CONF_CLIENT_PROFILE in entry.data:
                     updates[CONF_CLIENT_PROFILE] = profile
-                return self.async_update_reload_and_abort(
-                    entry,
-                    data_updates=updates,
+                changed = any(
+                    entry.data.get(key) != value for key, value in updates.items()
                 )
+                result = self.async_update_and_abort(entry, data_updates=updates)
+                # Loaded entries already reload via the update listener. Reauth
+                # can also recover a setup-error entry or reuse unchanged data.
+                if not entry.update_listeners or (not reconfigure and not changed):
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return result
+        schema: dict[vol.Marker, object] = {}
+        if reconfigure:
+            schema[vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME])] = str
+        schema.update(
+            {
+                vol.Required(CONF_PASSWORD): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                ),
+                **_profile_selector(entry.data.get(CONF_CLIENT_PROFILE, "home")),
+            }
+        )
         return self.async_show_form(
-            step_id="reauth_confirm",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_PASSWORD): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    ),
-                    **_profile_selector(entry.data.get(CONF_CLIENT_PROFILE, "home")),
-                }
-            ),
+            step_id=step_id,
+            data_schema=vol.Schema(schema),
             errors=errors,
         )
 
@@ -196,7 +247,7 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_auth"
             except HoymilesConnectionError as err:
                 log_failure("login", err)
-                errors["base"] = "cannot_connect"
+                errors["base"] = _station_error(err)
             except Exception as err:  # noqa: BLE001
                 log_failure("login", err)
                 errors["base"] = "unknown"
@@ -249,7 +300,7 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self._manual_form({})
 
     def _station_form(self, errors: dict[str, str]) -> ConfigFlowResult:
-        options = [
+        options: list[SelectOptionDict] = [
             {
                 "value": str(station["sid"]),
                 "label": (
@@ -290,6 +341,8 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def _async_finish(
         self, user_input: dict[str, Any], step_id: str
     ) -> ConfigFlowResult:
+        client = self._client
+        assert client is not None
         errors: dict[str, str] = {}
         raw_id = user_input[CONF_STATION_ID]
         try:
@@ -307,7 +360,7 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         else:
             try:
                 if not await _async_has_station_access(
-                    self._client,
+                    client,
                     self._credentials.get(CONF_CLIENT_PROFILE, "home"),
                     station_id,
                 ):
@@ -337,7 +390,7 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 # verified station across accounts until this flow is finished.
                 if self._async_in_progress(match_context={CONF_STATION_ID: station_id}):
                     return self.async_abort(reason="already_in_progress")
-                self.context[CONF_STATION_ID] = station_id
+                cast(dict[str, Any], self.context)[CONF_STATION_ID] = station_id
                 return self.async_create_entry(
                     title=f"Hoymiles Home {station_id}",
                     data={**self._credentials, CONF_STATION_ID: station_id},
@@ -359,7 +412,9 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
     """Allow comparison of PV fields without recreating the station."""
 
-    async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         profile = self.config_entry.data.get(CONF_CLIENT_PROFILE, "home")
         if profile == "enduser":
             return await self.async_step_enduser(user_input)
@@ -368,7 +423,7 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
             options.pop(CONF_BATTERY_TEMPERATURES, None)
             return self.async_create_entry(title="", data=options)
         timezones = await self.hass.async_add_executor_job(_time_zone_options)
-        schema = {
+        schema: dict[vol.Marker, object] = {
             **_history_selector(self.config_entry.options),
             vol.Required(
                 PV_POWER_SOURCE,
@@ -407,7 +462,9 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
         )
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 
-    async def async_step_enduser(self, user_input=None) -> ConfigFlowResult:
+    async def async_step_enduser(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Expose the options supported by the Enduser monitoring profile."""
         if user_input is not None:
             return self.async_create_entry(
@@ -419,6 +476,11 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
             data_schema=vol.Schema(
                 {
                     **_history_selector(self.config_entry.options),
+                    vol.Optional(
+                        CONF_ENDUSER_INVERTER_STATUS,
+                        default=self.config_entry.options.get(CONF_ENDUSER_INVERTER_STATUS)
+                        is True,
+                    ): BooleanSelector(),
                     vol.Optional(
                         CONF_ENDUSER_FLOW_DIRECTION,
                         default=flow_direction_option(self.config_entry.options),

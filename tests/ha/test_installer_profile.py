@@ -353,15 +353,25 @@ async def test_installer_auth_http_error_stops_without_other_profile(status, cap
     assert api._session.post.call_count == 1 and SECRET not in caplog.text
 
 
-@pytest.mark.parametrize("flag", [1, 2, True, "private-flag"])
+@pytest.mark.parametrize(
+    ("flag", "reason"),
+    [
+        (1, "account_action_required"),
+        ("2", "account_action_required"),
+        (3, "invalid_challenge"),
+        (True, "invalid_challenge"),
+        ("private-flag", "invalid_challenge"),
+    ],
+)
 async def test_interactive_installer_account_state_stops_before_password_login(
-    flag, caplog
+    flag, reason, caplog
 ):
     api = client(ok({"v": 3, "dc": 0, "a": "0123456789abcdef", "n": SECRET, "f": flag}))
-    with pytest.raises(HoymilesConnectionError, match="official app"):
+    with pytest.raises(HoymilesConnectionError) as error:
         await api.async_login()
+    assert error.value.reason == reason
     assert api._session.post.call_count == 1
-    assert "reason=account_action_required" in caplog.text
+    assert f"reason={reason}" in caplog.text
     assert SECRET not in caplog.text and "private-flag" not in caplog.text
 
 

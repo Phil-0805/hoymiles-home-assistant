@@ -275,3 +275,25 @@ Both `dev_sn` and `dtu_sn` equal the selected controller SN; `data` and `sid` ar
 omitted. This is a one-shot command, not a readable state setting. Do not reuse
 `write_c`, action 1026 or an extension battery's address for this function.
 See [sleep/wake source chain, hashes and local beta limits](battery-sleep-wake.md).
+
+## Device discovery for v0.6.3
+
+The [Home V3.0.2 APK](login-and-eps-review-0.6.3.md#sources) uses
+`JgMicroinverterNetStatusActivity.c0` to read the selected station's devices.
+It sends `sid` through `EasyRequest` with the key
+`PVMC_STATION_SELECT_DEVICE_C`. Its response handler parses the data into
+`JgSystemListPageBean.DevicesDTO` entries for the inverter view. The bundled
+`assets/domain/online_domain.json` maps the key to
+`/pvmc/api/0/station/select_device_c`. Its SHA-256 is
+`a9409cea9f21186678e408fdbb7a9f8391e0de442e95c4ae459ac740686c5345`.
+
+Home Assistant reuses this established read. The hourly background check
+applies when Live is available. It accepts additive inverter changes when
+existing IDs and serials are stable. Hybrid trees qualify when the existing
+storage entries are validated and unchanged. Before the first inverter,
+the validated gateway or repeater identities must remain present. The fresh
+tree must not assign the same inverter serial to multiple IDs. Newly added
+inverters use the model details supplied by the tree and the existing module
+polling schedule. A departure or replacement requires the same change on two
+successive scheduled reads. When the last inverter leaves, a verified gateway
+or battery controller must remain present. The hourly interval is a Home Assistant scheduling choice.

@@ -21,13 +21,13 @@ class LiveDelay:
 class UnusableLivePayload:
     """Carry the payload for redacted diagnostics and classify recovery signals."""
 
-    payload: Any
+    payload: object
     sampleless: bool = False
     delay_hint: bool = False
 
 
 def assess_live_payload(
-    payload: Any,
+    payload: object,
     profile: str,
     classification: int | None,
     *,

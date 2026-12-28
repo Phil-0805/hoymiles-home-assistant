@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .battery import BATTERY_MODE_NAMES, writable_modes
 from .entity import HoymilesEntity, station_device_info
 from .const import CONF_STATION_ID, DOMAIN
-from .coordinator import HoymilesConfigEntry
+from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
 from .device_settings import OFF_DELAY_NEVER
 from .device_settings_entity import DeviceSettingsEntity
 from .errors import HoymilesError
@@ -47,7 +47,7 @@ class HoymilesBatteryModeSelect(HoymilesEntity, SelectEntity):
     _attr_translation_key = "battery_mode"
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, coordinator, entry) -> None:
+    def __init__(self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry) -> None:
         super().__init__(coordinator)
         station_id = entry.data[CONF_STATION_ID]
         self._attr_unique_id = f"{entry.entry_id}_battery_mode_control"
@@ -95,7 +95,7 @@ class HoymilesBatteryModeSelect(HoymilesEntity, SelectEntity):
         return None
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, bool]:
         return {
             "mode_change_available": self.available
             and any(
@@ -136,16 +136,19 @@ OFF_DELAY_OPTIONS = {
 class HoymilesOffDelaySelect(DeviceSettingsEntity, SelectEntity):
     """Expose the app presets, preserving existing numeric entity identities."""
 
-    def __init__(self, coordinator, entry, key, field):
+    def __init__(
+        self, coordinator: HoymilesHomeCoordinator, entry: HoymilesConfigEntry,
+        key: str, field: str,
+    ) -> None:
         super().__init__(coordinator, entry, key)
         self.field = field
 
     @property
-    def available(self):
+    def available(self) -> bool:
         return super().available and self.field in self.values
 
     @property
-    def options(self):
+    def options(self) -> list[str]:
         options = list(OFF_DELAY_OPTIONS)
         if (
             self.field in self.values
@@ -155,7 +158,7 @@ class HoymilesOffDelaySelect(DeviceSettingsEntity, SelectEntity):
         return options
 
     @property
-    def current_option(self):
+    def current_option(self) -> str | None:
         value = self.values.get(self.field)
         if value is None:
             return None
@@ -164,14 +167,14 @@ class HoymilesOffDelaySelect(DeviceSettingsEntity, SelectEntity):
         )
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, int | bool | None]:
         value = self.values.get(self.field)
         return {
             "delay_seconds": None if value == OFF_DELAY_NEVER else value,
             "automatic_off": None if value is None else value != OFF_DELAY_NEVER,
         }
 
-    async def async_select_option(self, option):
+    async def async_select_option(self, option: str) -> None:
         if option == "custom" and self.current_option == "custom":
             return  # Retain a duration set through the existing seconds number.
         if option not in OFF_DELAY_OPTIONS:

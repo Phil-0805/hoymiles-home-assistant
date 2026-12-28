@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.components.number import NumberDeviceClass
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.const import UnitOfTime
 
@@ -86,6 +87,7 @@ async def test_never_controls_round_trip_and_keep_counterpart(hass):
         assert strip.current_option == "never"
         assert display.current_option == "five_minutes"
         assert not number.available and number.native_value is None
+        assert number.device_class is NumberDeviceClass.DURATION
         assert strip.extra_state_attributes == {
             "delay_seconds": None,
             "automatic_off": False,
@@ -94,7 +96,7 @@ async def test_never_controls_round_trip_and_keep_counterpart(hass):
         brightness = HoymilesDeviceSettingNumber(
             coordinator, ENTRY, "display_brightness", "ldb", 100, "%"
         )
-        assert brightness.available
+        assert brightness.available and brightness.device_class is None
         api.async_light_display_settings.side_effect = [
             deepcopy(RAW),
             {**RAW, "sot": 65535},

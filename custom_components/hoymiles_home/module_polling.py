@@ -2,7 +2,11 @@
 
 import asyncio
 import re
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable, Iterable, Sequence
+from datetime import UTC, datetime, timedelta, tzinfo
+from typing import Any, Protocol
+
+from homeassistant.core import HomeAssistant
 
 from .errors import (
     HoymilesAuthError,
@@ -20,30 +24,56 @@ from .telemetry import number
 SOURCE_MAX_AGE = MODULE_INTERVAL * 4
 PROGRESS_MAX_AGE = MODULE_INTERVAL * 2
 
+type ModuleReadings = dict[int, dict[int, dict[str, float]]]
+type ModuleField = tuple[int, int, str]
+
+
+class _ModuleClient(Protocol):
+    async def async_module_values(
+        self, station_id: int, device_id: int, port: int, date: str, *, latest_time: str
+    ) -> object: ...
+
+    async def async_module_snapshot(self, station_id: int, date: str) -> object: ...
+
+    async def async_micro_details(
+        self, station_id: int, device_ids: list[int], date: str, *, latest_time: str
+    ) -> object: ...
+
 
 class ModulePoller:
     """Keep slow chart requests out of the live power refresh path."""
 
-    def __init__(self, hass, client, station_id, timezone, detailed, on_update):
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        client: _ModuleClient,
+        station_id: int,
+        timezone: tzinfo,
+        detailed: bool,
+        on_update: Callable[[], None],
+    ) -> None:
         self.hass, self.client, self.station_id = hass, client, station_id
         self.timezone, self.detailed, self.on_update = timezone, detailed, on_update
-        self.modules, self.updated, self.details, self.detail_updated = {}, {}, {}, {}
-        self.detail_field_updated = {}
-        self.module_field_updated = {}
-        self.detail_field_progress = {}
-        self.module_field_progress = {}
-        self.module_read_status = {}
+        self.modules: ModuleReadings = {}
+        self.updated: dict[tuple[int, int], datetime] = {}
+        self.details: dict[int, dict[str, float | str]] = {}
+        self.detail_updated: dict[int, datetime] = {}
+        self.detail_field_updated: dict[tuple[int, str], datetime] = {}
+        self.module_field_updated: dict[ModuleField, datetime] = {}
+        self.detail_field_progress: dict[tuple[int, str], datetime] = {}
+        self.module_field_progress: dict[ModuleField, datetime] = {}
+        self.module_read_status: dict[tuple[int, int], str] = {}
         self.detail_read_status = {
             "snapshot": "not_requested",
             "micro_chart": "not_requested",
         }
-        self.task = None
+        self.task: asyncio.Task[None] | None = None
         self.stopped = False
         self.next_allowed = datetime.min.replace(tzinfo=UTC)
         self.details_status = "disabled" if not detailed else "pending"
 
     @property
-    def details_status(self):
+    def details_status(self) -> str:
         if self._details_status == "readable" and not any(
             self.detail_is_fresh(identity, key)
             for identity, key in self.detail_field_updated
@@ -52,10 +82,12 @@ class ModulePoller:
         return self._details_status
 
     @details_status.setter
-    def details_status(self, value):
+    def details_status(self, value: str) -> None:
         self._details_status = value
 
-    def _sample_state(self, stamp, progress, now=None):
+    def _sample_state(
+        self, stamp: datetime | None, progress: datetime | None, now: datetime | None = None
+    ) -> str:
         if stamp is None:
             return "missing"
         if self.stopped:
@@ -70,7 +102,7 @@ class ModulePoller:
         return "stale"
 
     @staticmethod
-    def _read_failure(error):
+    def _read_failure(error: Exception) -> str:
         if isinstance(error, HoymilesAuthError):
             return "authentication"
         if isinstance(error, HoymilesRateLimitError):
@@ -84,11 +116,13 @@ class ModulePoller:
             else "connection"
         )
 
-    def diagnostics(self, device_id, ports):
+    def diagnostics(self, device_id: int, ports: Iterable[int]) -> dict[str, object]:
         """Expose field ages and fixed read outcomes, never chart data or identities."""
         now = datetime.now(UTC)
 
-        def sample(stamp, progress):
+        def sample(
+            stamp: datetime | None, progress: datetime | None
+        ) -> dict[str, str | int | None]:
             if stamp is None:
                 return {
                     "status": "missing",
@@ -138,7 +172,7 @@ class ModulePoller:
             },
         }
 
-    def start(self, inverters):
+    def start(self, inverters: Iterable[dict[str, Any]]) -> asyncio.Task[None] | None:
         if self.stopped or datetime.now(UTC) < self.next_allowed:
             return None
         if self.task is None or self.task.done():
@@ -147,7 +181,7 @@ class ModulePoller:
             )
         return self.task
 
-    async def async_shutdown(self):
+    async def async_shutdown(self) -> None:
         self.stopped = True
         if self.task and not self.task.done():
             self.task.cancel()
@@ -156,7 +190,7 @@ class ModulePoller:
             except asyncio.CancelledError:
                 pass
 
-    def is_fresh(self, device_id, port, quota=None):
+    def is_fresh(self, device_id: int, port: int, quota: str | None = None) -> bool:
         if quota is None and any(
             key[:2] == (device_id, port) for key in self.module_field_updated
         ):
@@ -172,12 +206,15 @@ class ModulePoller:
         )
         return (
             self._sample_state(
-                stamp, self.module_field_progress.get((device_id, port, quota))
+                stamp,
+                self.module_field_progress.get((device_id, port, quota))
+                if quota is not None
+                else None,
             )
             == "fresh"
         )
 
-    def detail_is_fresh(self, device_id, key=None):
+    def detail_is_fresh(self, device_id: int, key: str | None = None) -> bool:
         if key is None and any(
             identity == device_id for identity, _ in self.detail_field_updated
         ):
@@ -192,11 +229,16 @@ class ModulePoller:
             else self.detail_field_updated.get((device_id, key))
         )
         return (
-            self._sample_state(stamp, self.detail_field_progress.get((device_id, key)))
+            self._sample_state(
+                stamp,
+                self.detail_field_progress.get((device_id, key))
+                if key is not None
+                else None,
+            )
             == "fresh"
         )
 
-    async def _async_poll(self, inverters):
+    async def _async_poll(self, inverters: Sequence[dict[str, Any]]) -> None:
         now = datetime.now(UTC)
         date = now.astimezone(self.timezone).date().isoformat()
         ports = {item["id"]: set(inverter_ports(item)) for item in inverters}
@@ -293,13 +335,13 @@ class ModulePoller:
                 )
                 self.on_update()
 
-    def _chart_cutoff(self, date):
+    def _chart_cutoff(self, date: str) -> str:
         # Match _sample_stamp/detail_is_fresh's existing one-minute tolerance.
         # Clamp at the requested day's end instead of wrapping to 00:00.
         cutoff = (datetime.now(UTC) + timedelta(minutes=1)).astimezone(self.timezone)
         return "23:59" if date < cutoff.date().isoformat() else cutoff.strftime("%H:%M")
 
-    def _sample_stamp(self, date, time):
+    def _sample_stamp(self, date: str, time: object) -> datetime | None:
         if not isinstance(time, str) or not re.fullmatch(
             r"(?:[01]\d|2[0-3]):[0-5]\d", time
         ):
@@ -317,16 +359,16 @@ class ModulePoller:
 
     def _merge_module(
         self,
-        modules,
-        identity,
-        port,
-        values,
-        date,
+        modules: ModuleReadings,
+        identity: int,
+        port: int,
+        values: object,
+        date: str,
         *,
-        field_updated=None,
-        field_progress=None,
-        updated=None,
-    ):
+        field_updated: dict[ModuleField, datetime] | None = None,
+        field_progress: dict[ModuleField, datetime] | None = None,
+        updated: dict[tuple[int, int], datetime] | None = None,
+    ) -> None:
         if not isinstance(values, dict):
             return
         times = values.get("_sample_times", {})
@@ -356,7 +398,7 @@ class ModulePoller:
             field_updated[(identity, port, key)] = stamp
             updated[(identity, port)] = max(stamp, updated.get((identity, port), stamp))
 
-    async def _async_details(self, inverters, date):
+    async def _async_details(self, inverters: Sequence[dict[str, Any]], date: str) -> None:
         known = {item["id"] for item in inverters}
         self.details = {
             key: dict(value) for key, value in self.details.items() if key in known
@@ -428,7 +470,7 @@ class ModulePoller:
             else "no_data"
         )
 
-    def _merge_details(self, snapshot, known, date):
+    def _merge_details(self, snapshot: object, known: set[int], date: str) -> None:
         if not isinstance(snapshot, dict) or not isinstance(
             snapshot.get("inverters"), dict
         ):

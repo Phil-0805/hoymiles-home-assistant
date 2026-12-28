@@ -1,6 +1,8 @@
 """Home cutoffs, output power and mobile station command status."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol
 
 from .cloud_json import decode_json, setting_integer
 from .const import (
@@ -26,7 +28,19 @@ from .output_power import (
 )
 
 
-def settings_job_id(value):
+type Guard = Callable[[], None]
+type Request = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+type Unwrap = Callable[[dict[str, Any]], object]
+type PollStatus = Callable[[str], Awaitable[dict[str, Any]]]
+
+
+class _Submit(Protocol):
+    def __call__(
+        self, url: str, payload: dict[str, Any], /, *, guard: Guard | None = None
+    ) -> Awaitable[object]: ...
+
+
+def settings_job_id(value: object) -> str | None:
     """Canonicalize IDs returned by the settings endpoints."""
     if type(value) not in (str, int):
         return None
@@ -34,7 +48,7 @@ def settings_job_id(value):
     return job if 0 < len(job) <= 256 else None
 
 
-def put_command_job_id(value):
+def put_command_job_id(value: object) -> str | None:
     """Apply the stricter ID check shared by the station PUT commands."""
     if type(value) is int and value <= 0:
         return None
@@ -46,7 +60,9 @@ def put_command_job_id(value):
     return job
 
 
-def device_setting_address(target, *, allow_empty_dtu=False):
+def device_setting_address(
+    target: object, *, allow_empty_dtu: bool = False
+) -> dict[str, str]:
     """Validate controller/DTU fields for light/display or mobile cutoffs."""
     if (
         not isinstance(target, dict)
@@ -62,8 +78,9 @@ def device_setting_address(target, *, allow_empty_dtu=False):
 
 
 async def async_poll_station_setting_job(
-    request, unwrap, job_id, *, status_url=STATION_SETTING_STATUS_URL
-):
+    request: Request, unwrap: Unwrap, job_id: str, *,
+    status_url: str = STATION_SETTING_STATUS_URL,
+) -> dict[str, Any]:
     """Poll the existing job within the mobile station status budget."""
     for _attempt in range(BATTERY_SETTINGS_MAX_POLLS):
         await asyncio.sleep(BATTERY_SETTINGS_POLL_INTERVAL)
@@ -82,7 +99,7 @@ async def async_poll_station_setting_job(
     raise HoymilesConnectionError("Work mode request timed out")
 
 
-def _station_settings_object(data, station_id):
+def _station_settings_object(data: object, station_id: int) -> dict[str, Any]:
     if isinstance(data, str):
         data = decode_json(data)
     if not isinstance(data, dict) or any(
@@ -93,7 +110,7 @@ def _station_settings_object(data, station_id):
     return data
 
 
-async def async_read_hiflow_output(submit, station_id):
+async def async_read_hiflow_output(submit: _Submit, station_id: int) -> dict[str, Any]:
     capabilities = _station_settings_object(
         await submit(STATION_FEATURES_URL, {"sid": station_id, "ver": 1}),
         station_id,
@@ -127,7 +144,10 @@ async def async_read_hiflow_output(submit, station_id):
     }
 
 
-async def async_write_hiflow_output(submit, request, unwrap, station_id, value, guard):
+async def async_write_hiflow_output(
+    submit: _Submit, request: Request, unwrap: Unwrap,
+    station_id: int, value: int, guard: Guard,
+) -> None:
     if type(value) is not int or not 2 <= value <= 100:
         raise HoymilesConnectionError("Percentage output power must be within 2–100%")
     job = await submit(
@@ -149,8 +169,9 @@ async def async_write_hiflow_output(submit, request, unwrap, station_id, value, 
 
 
 async def async_cutoff_command(
-    submit, poll_status, target, *, write=False, settings=None, guard=None
-):
+    submit: _Submit, poll_status: PollStatus, target: object, *,
+    write: bool = False, settings: object = None, guard: Guard | None = None,
+) -> dict[str, int] | None:
     """Read or write the app's paired charge/discharge cutoffs (action 1537)."""
     data = parse_cutoffs(settings) if write else {}
     addressing = device_setting_address(target, allow_empty_dtu=True)
@@ -167,7 +188,9 @@ async def async_cutoff_command(
     return parse_cutoffs(_decode_settings_data(confirmed, "battery cutoff"))
 
 
-async def async_read_output_power(submit, poll_status, station_id):
+async def async_read_output_power(
+    submit: _Submit, poll_status: PollStatus, station_id: int
+) -> dict[str, Any]:
     """Select the output action only from an explicit phase response."""
     phases = output_phases(
         await submit(
@@ -184,7 +207,7 @@ async def async_read_output_power(submit, poll_status, station_id):
     return parse_output_settings(_decode_settings_data(result, "output power"), phases)
 
 
-def _decode_settings_data(data, label):
+def _decode_settings_data(data: object, label: str) -> object:
     if not isinstance(data, str):
         return data
     try:
@@ -196,8 +219,9 @@ def _decode_settings_data(data, label):
 
 
 async def async_write_output_power(
-    submit, poll_status, station_id, settings, value, *, guard=None
-):
+    submit: _Submit, poll_status: PollStatus, station_id: int,
+    settings: object, value: int, *, guard: Guard | None = None,
+) -> None:
     settings = validate_output_settings(settings)
     data = output_write_data(settings, value)
     await _async_station_command(
@@ -211,8 +235,9 @@ async def async_write_output_power(
 
 
 async def _async_station_command(
-    submit, poll_status, payload, label, *, write=False, guard=None
-):
+    submit: _Submit, poll_status: PollStatus, payload: dict[str, Any], label: str,
+    *, write: bool = False, guard: Guard | None = None,
+) -> object:
     job_id = await submit(
         STATION_SETTING_WRITE_URL if write else STATION_SETTING_READ_URL,
         payload,

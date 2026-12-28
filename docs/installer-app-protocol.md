@@ -181,3 +181,22 @@ with the existing Home float32 decoder, and a distinct action-1013 storage
 settings path. See [capabilities, call chains and proposed b4 scope](installer-capability-review.md).
 These are research findings; the existing runtime restrictions and version
 remain unchanged.
+
+## Device discovery for v0.6.3
+
+The [Installer V3.15.0 APK](login-and-eps-review-0.6.3.md#sources) still reads
+the equipment tree through `EquipListActivity.b1` and `HttpHelper.A1`.
+The helper uses the selected station's numeric `id`. The app parses successful
+responses into `StationTreeBean` entries and rebuilds the equipment list from
+a nonempty result. The bundled public domain table maps
+`PVM_STATION_SELECT_DEVICE_OF_TREE` to `/pvm/api/0/station/select_device_of_tree`.
+The SHA-256 of `assets/domain/online_domain.json` is
+`e16d2641adf71080a378df19a63f29abe1bb641ad8963fb82803d196ef97c873`.
+
+The integration reuses its established read path and validates the tree through
+the same API boundary as setup. Home Assistant checks again at most once per
+hour after the preceding check completes and when Live is available. The
+interval is a Home Assistant scheduling choice. An empty response or a failed
+request preserves the previous list. A newly reported inverter is added
+without reloading the entry. Manual cleanup requires a fresh check and explicit
+confirmation from the Home Assistant device menu.

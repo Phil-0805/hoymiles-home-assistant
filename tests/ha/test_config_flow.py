@@ -1,17 +1,19 @@
 """Exercise setup using Home Assistant's flow manager and real selectors."""
 
 import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.hoymiles_home import async_reload_entry
 from custom_components.hoymiles_home.api import (
     HoymilesAuthError,
     HoymilesConnectionError,
 )
+from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
 from custom_components.hoymiles_home.config_flow import HoymilesHomeConfigFlow
 from custom_components.hoymiles_home.const import DOMAIN
 
@@ -154,6 +156,8 @@ async def test_concurrent_flows_reserve_same_station_across_accounts(hass, clien
     [
         (HoymilesAuthError("synthetic auth failure"), "invalid_auth"),
         (HoymilesConnectionError("synthetic network failure"), "cannot_connect"),
+        (CloudDiagnosticError("account_action_required", "Synthetic"), "account_action_required"),
+        (CloudDiagnosticError("home_app_required", "Synthetic"), "home_app_required"),
         (RuntimeError("synthetic unexpected failure"), "unknown"),
     ],
 )
@@ -251,3 +255,70 @@ async def test_discovery_auth_failure_requires_new_credentials(hass, client):
     result = await login(hass)
     assert result["step_id"] == "user"
     assert result["errors"] == {"base": "invalid_auth"}
+
+
+@pytest.mark.parametrize("loaded", [False, True])
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("credentials", "invalid_auth"),
+        ("empty_tree", "invalid_station"),
+        ("connection", "cannot_connect"),
+    ],
+)
+async def test_reconfigure_validates_access_before_saving(
+    hass, client, loaded, failure, reason
+):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="user@example.com_123",
+        data={**CREDENTIALS, "station_id": 123},
+        options={"history_interval": "5"},
+    )
+    entry.add_to_hass(hass)
+    if loaded:
+        entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+    if failure == "credentials":
+        client.async_login.side_effect = [HoymilesAuthError("Rejected"), None]
+    elif failure == "empty_tree":
+        client.async_device_tree.side_effect = [[], [{"id": 111}]]
+    else:
+        client.async_device_tree.side_effect = [
+            HoymilesConnectionError("Offline"),
+            [{"id": 111}],
+        ]
+
+    flow = hass.config_entries.flow
+    form = await flow.async_init(
+        DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    assert form["step_id"] == "reconfigure"
+    fields = {field.schema: field for field in form["data_schema"].schema}
+    assert set(fields) == {"username", "password", "client_profile"}
+    assert fields["username"].default() == CREDENTIALS["username"]
+    credentials = {
+        "username": " new@example.com ",
+        "password": "new-password",
+        "client_profile": "installer",
+    }
+
+    with patch.object(
+        hass.config_entries, "async_reload", new_callable=AsyncMock
+    ) as reload:
+        failed = await flow.async_configure(form["flow_id"], credentials)
+        assert failed["errors"] == {"base": reason}
+        assert entry.data == {**CREDENTIALS, "station_id": 123}
+        reload.assert_not_awaited()
+
+        updated = await flow.async_configure(form["flow_id"], credentials)
+        assert updated["type"] is FlowResultType.ABORT
+        assert updated["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done()
+        reload.assert_awaited_once_with(entry.entry_id)
+
+    assert entry.data == {**credentials, "username": "new@example.com", "station_id": 123}
+    assert entry.unique_id == "user@example.com_123"
+    assert entry.options == {"history_interval": "5"}
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]
+    assert all(call.args == (123,) for call in client.async_device_tree.await_args_list)
+    client.async_list_stations.assert_not_awaited()

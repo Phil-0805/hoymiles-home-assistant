@@ -11,6 +11,7 @@ on:
       - beta/v0.6.0
       - beta/v0.6.1
       - beta/v0.6.2
+      - beta/v0.7.0
   workflow_dispatch:
 
 permissions:
@@ -46,7 +47,7 @@ jobs:
       - run: python scripts/run_ha_tests.py
 
   release:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta/station-selection' || github.ref == 'refs/heads/beta/inverter-model-discovery' || github.ref == 'refs/heads/beta/battery-settings-fallback' || github.ref == 'refs/heads/beta/v0.5.2' || github.ref == 'refs/heads/beta/v0.6.0' || github.ref == 'refs/heads/beta/v0.6.1' || github.ref == 'refs/heads/beta/v0.6.2'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta/station-selection' || github.ref == 'refs/heads/beta/inverter-model-discovery' || github.ref == 'refs/heads/beta/battery-settings-fallback' || github.ref == 'refs/heads/beta/v0.5.2' || github.ref == 'refs/heads/beta/v0.6.0' || github.ref == 'refs/heads/beta/v0.6.1' || github.ref == 'refs/heads/beta/v0.6.2' || github.ref == 'refs/heads/beta/v0.7.0'
     needs: [validate, test]
     concurrency:
       group: hoymiles-release

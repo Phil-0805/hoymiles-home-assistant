@@ -1,5 +1,7 @@
 """Shared API errors without transport or Home Assistant dependencies."""
 
+from typing import TypedDict
+
 
 class HoymilesError(Exception):
     """Base API error."""
@@ -61,10 +63,15 @@ SETTINGS_DIAGNOSTIC_FIELDS = frozenset(
 )
 
 
-def setting_response_shape(data):
+class SettingResponseShape(TypedDict):
+    type: str
+    field_types: dict[str, str]
+
+
+def setting_response_shape(data: object) -> SettingResponseShape:
     """Describe only known field types; never retain values or arbitrary keys."""
 
-    def kind(value):
+    def kind(value: object) -> str:
         return {
             dict: "object",
             list: "array",
@@ -89,7 +96,7 @@ def setting_response_shape(data):
 class HoymilesSettingsError(HoymilesConnectionError):
     """Fixed diagnostic reason and structural metadata without cloud contents."""
 
-    def __init__(self, reason, message, data=None):
+    def __init__(self, reason: str, message: str, data: object = None) -> None:
         super().__init__(message)
         self.reason = reason if reason in SETTINGS_ERROR_REASONS else "invalid_settings"
         self.response_shape = setting_response_shape(data)
@@ -130,7 +137,7 @@ TELEMETRY_READ_REASONS = frozenset(
 class HoymilesTelemetryError(HoymilesConnectionError):
     """Carry only a fixed decoder reason across the API/poller boundary."""
 
-    def __init__(self, reason):
+    def __init__(self, reason: object) -> None:
         super().__init__("Invalid telemetry response")
         self.reason = (
             reason

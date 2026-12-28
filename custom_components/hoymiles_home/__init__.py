@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .api import HoymilesHomeClient
@@ -15,6 +17,7 @@ from .const import (
     CONF_BATTERY_CONTROLS,
     CONF_CLIENT_PROFILE,
     CONF_DEVICE_CONTROLS,
+    CONF_ENDUSER_INVERTER_STATUS,
     CONF_INVERTER_DETAILS,
     CONF_SLEEP_CONTROLS,
     CONF_STATION_ID,
@@ -22,9 +25,11 @@ from .const import (
     DOMAIN,
     HISTORY_FLUSH_SIGNAL,
     PLATFORMS,
+    SETUP_REPAIR_REASONS,
 )
 from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
 from .device_migration import (
+    async_can_remove_inverter,
     async_migrate_battery_temperatures,
     async_remove_last_inverter_temperature_sensors,
     async_remove_obsolete_charge_limit_entities,
@@ -33,6 +38,14 @@ from .device_migration import (
 from .entity import station_device_info
 from .enduser import flow_direction_option
 from .telemetry import PV_POWER_SOURCE
+
+
+def _clear_setup_repairs(
+    hass: HomeAssistant, entry: HoymilesConfigEntry, *, keep: str | None = None
+) -> None:
+    for reason in SETUP_REPAIR_REASONS:
+        if reason != keep:
+            ir.async_delete_issue(hass, DOMAIN, f"{reason}_{entry.entry_id}")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> bool:
@@ -77,6 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
             inverter_details=entry.options.get(CONF_INVERTER_DETAILS, False),
             station_timezone=station_timezone,
             reverse_enduser_battery_flow="reverse_battery_flow_for" in client_options,
+            enduser_inverter_status=entry.options.get(CONF_ENDUSER_INVERTER_STATUS) is True,
         )
         entry.runtime_data = coordinator
         await coordinator.async_initialize()
@@ -91,15 +105,41 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
         async_remove_last_inverter_temperature_sensors(hass, entry)
         async_migrate_battery_temperatures(hass, entry)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    except BaseException:
+    except BaseException as err:
         pool.release(account_key)
         if coordinator is not None:
             del entry.runtime_data
             await coordinator.async_shutdown()
+        if (
+            isinstance(err, ConfigEntryError)
+            and err.translation_key in SETUP_REPAIR_REASONS
+        ):
+            _clear_setup_repairs(hass, entry, keep=err.translation_key)
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                f"{err.translation_key}_{entry.entry_id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=err.translation_key,
+            )
         raise
+    _clear_setup_repairs(hass, entry)
     entry.async_on_unload(lambda: pool.release(account_key))
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> None:
+    """Clear login repairs when their config entry is removed."""
+    _clear_setup_repairs(hass, entry)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: HoymilesConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow the registry to remove a confirmed stale inverter on request."""
+    return await async_can_remove_inverter(hass, entry, device)
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> None:
