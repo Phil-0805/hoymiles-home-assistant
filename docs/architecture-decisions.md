@@ -132,7 +132,7 @@ with synthetic payloads without network requests or a running coordinator.
 **Alternatives and consequences.** A separate worker or microservice would
 add deployment, serialization and partial failures to a flow that already
 runs for each station inside Core. A broker is relevant if a device publishes
-MQTT measurements independently and is covered by the [v0.7 investigation](roadmap-0.7.md).
+MQTT measurements independently. See the [archived MQTT investigation](roadmap-0.7.md).
 The Live acquisition and device command paths use explicit protocol rules.
 Document retrieval and agent orchestration would address a different workload.
 
