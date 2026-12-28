@@ -102,6 +102,7 @@ Unter **Einstellungen → Geräte & Dienste → Hoymiles S-Miles Home → Konfig
 | **Zusätzliche Wechselrichter-Messwerte** | Optionale Wechselrichtertemperatur, Frequenz und AC-Spannung, soweit verfügbar |
 | **Quelle der PV-Leistung** | Automatisch verwendet `pv2`, sofern geliefert, sonst `pv`. Eines der Cloud-Felder erst nach Vergleich mit der App fest auswählen. Null ist ein gültiger Messwert. Verfügbar für Home und Installer. |
 | **Flussrichtung** | Nur Enduser. Die Vorgabe beibehalten, solange der Vergleich mit der App keine umgekehrten Batterie- oder Netzwerte zeigt. Bei Bedarf die passende Korrektur für die Anlage auswählen. |
+| **Betriebsstatus des Speicherwechselrichters (experimentell)** | Nur Enduser, standardmäßig aus. Liest bei genau einem unterstützten Speicherwechselrichter höchstens einmal pro Minute den gemeldeten Betriebsmodus. Zum Vergleich die Wechselrichtertabelle in S-Miles Cloud öffnen. [Details und Grenzen](docs/login-and-eps-review-0.6.3.md#trying-the-beta-sensor) |
 | **Zeitzone der Anlage** | Bestimmt die Tagesgrenze für Energiewerte und das Datum für Diagrammabrufe. Standard ist die Zeitzone von Home Assistant. Bei Abweichung die lokale Zeitzone der Anlage wählen. |
 | **Historien-Abtastung** | Standardmäßig aus. Die optionalen Historiensensoren können Messwerte alle 10, 15, 30 oder 60 Sekunden veröffentlichen. Siehe die [Recorder-Anleitung](docs/history-sampling-usage.md#deutsch). |
 
@@ -139,7 +140,20 @@ Home-Assistant-Aktionen zur Verfügung, etwa **Zahl: Wert setzen** oder
 **Schaltfläche: Drücken**. Die verfügbaren Steuerungen und ihre Freigaben sind
 oben beschrieben.
 
+Mit dem experimentellen Enduser-Betriebsstatus kann eine Automation beim
+Wechsel zu `off_grid` über den gemeldeten Inselbetrieb informieren. Für eine
+Aussage über einen Netzausfall oder aktive Ersatzstromversorgung braucht es
+weitere Signale.
+
 ## Gerätekompatibilität
+
+Ab v0.6.3 prüft die Integration bei verfügbaren Live-Daten höchstens einmal
+pro Stunde, ob neue Wechselrichter hinzugekommen sind. Das gilt für Installer
+und für Home bei bestätigten reinen PV-Anlagen mit deaktivierten
+Schreibfreigaben. Home ergänzt neue Geräte, wenn die bisher erkannten
+Wechselrichter weiter vorhanden sind. Nach Austausch oder Ausbau eines Geräts,
+Änderungen an einer Hybridanlage oder am Geräteaufbau mit aktiven
+Schreibfreigaben den Home-Eintrag neu laden.
 
 | Aufbau | Bisherige Bestätigung |
 | --- | --- |

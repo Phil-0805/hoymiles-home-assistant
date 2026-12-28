@@ -32,9 +32,9 @@ This HACS integration uses the [Home Assistant Core rules](https://contributors.
 | `devices`, `diagnostics` | Entities use station or inverter registry devices as appropriate. Model and identity details depend on device metadata. Exports use fixed diagnostic fields and redact account/device data. |
 | `docs-data-update`, `docs-examples`, `docs-known-limitations`, `docs-supported-devices`, `docs-supported-functions`, `docs-troubleshooting`, `docs-use-cases` | The [READMEs](../README.md) cover polling and freshness, supported setups, profile limitations, controls and a PV power automation. |
 | `discovery`, `discovery-update-info` | This cloud integration discovers stations after account sign-in. It uses a station ID and validates the cloud-provided Live URI. There is no local endpoint stored in the config entry for Home Assistant network discovery to update. |
-| `dynamic-devices` | Installer refreshes its device tree in the background while Live is available and registers newly reported microinverters without a reload. Runtime listeners in Home add entities as inverter metadata and battery telemetry become available. An already-loaded Home topology still requires a reload after physical changes because it also determines control targets. |
+| `dynamic-devices` | Installer and read-only Home PV plants check for new inverters at most hourly while Live is available. Home also requires stable identities for all previously reported inverters. The sensor platform adds new PV inputs through its coordinator listener. Home replacements, hybrid plants and write-enabled Home entries still require a reload after topology changes. [Home APK and scheduling](android-app-protocol.md#device-discovery-for-v063) |
 | `stale-devices` | The Home Assistant device menu can remove an inverter owned by this entry when both the loaded and freshly read PV-only trees contain other validated inverters and omit the selected one. The registry performs the user-requested deletion. Hybrid plants and empty or ambiguous device trees still lack reliable removal evidence. |
-| `entity-category`, `entity-device-class`, `entity-disabled-by-default` | Control and diagnostic entities use categories. Measurement entities use standard classes where applicable. Additional inverter detail, history and write controls are opt-in. |
+| `entity-category`, `entity-device-class`, `entity-disabled-by-default` | Control and diagnostic entities use categories. Telemetry and compatible number controls use standard device classes, including battery SOC, watt output and timer duration. Raw battery status codes are disabled by default for new registry entries. Additional inverter detail, history and write controls are opt-in. |
 | `entity-translations`, `exception-translations`, `icon-translations` | English and German strings cover entities and action exceptions. `icons.json` holds the custom icons. |
 | `reconfiguration-flow` | The config entry menu can update account, password and app profile after validating access to the existing plant. The station and entity identities stay the same. |
 | `repair-issues` | An explicit S-Miles Home-only login response during setup with Installer or Enduser creates one repair per entry. It directs the user to Reconfigure and clears after successful setup or entry removal. Reauthentication handles rejected credentials. Temporary outages use the normal availability and retry paths. |
@@ -42,8 +42,9 @@ This HACS integration uses the [Home Assistant Core rules](https://contributors.
 ## Platinum
 
 The client uses asynchronous I/O (`async-dependency`) and receives the Home
-Assistant-managed web session (`inject-websession`). Strict mypy checking
-across the whole integration (`strict-typing`) is still open.
+Assistant-managed web session (`inject-websession`). Platform setup and
+account/options flow entry points are typed. Strict mypy checking across the
+whole integration (`strict-typing`) is still open.
 
 ## v0.6.3 issue triage
 
@@ -52,5 +53,5 @@ across the whole integration (`strict-typing`) is still open.
 | [#47](https://github.com/Phil-0805/hoymiles-home-assistant/issues/47) · Enduser live outages | v0.6.2 includes the latest Enduser battery data and freshness changes. Awaiting a diagnostic during an outage on the current code, before reloading. |
 | [#61](https://github.com/Phil-0805/hoymiles-home-assistant/issues/61) · HMS output limit | v0.6.2 already has a read-only station path for independently confirmed single-inverter PV sites with an unresolved model. It still requires a valid settings response. The original reporter stopped running the official beta, so that installation remains unverified. [Implementation details](issue-61-output-polling.md) |
 | [#86](https://github.com/Phil-0805/hoymiles-home-assistant/issues/86) · HiFlow output limit | v0.6.2 already includes the separate 2–100% control with current capability checks. The report predates that path. Awaiting a retest on stable. |
-| [#89](https://github.com/Phil-0805/hoymiles-home-assistant/discussions/89) · Enduser EPS | The reported station status does not track EPS. The Android app also displays a local grid meter status, which does not establish a cloud signal or active EPS supply. [APK findings](login-and-eps-review-0.6.3.md#enduser-grid-status-and-eps) |
+| [#89](https://github.com/Phil-0805/hoymiles-home-assistant/discussions/89) · Enduser EPS | The web table exposes `inv_state`, now available as an opt-in experimental operating-mode sensor for one validated Enduser storage inverter. The cloud mode and active backup supply are separate measurements. Device confirmation is pending. [Web and APK findings](login-and-eps-review-0.6.3.md#enduser-grid-status-and-eps) |
 | CodeQL password hash alert | Current manufacturer clients still dispatch legacy challenges. Removing the integration's corresponding branches requires evidence that affected accounts have migrated or an explicit decision to end compatibility. [APK and web findings](login-and-eps-review-0.6.3.md#login) |

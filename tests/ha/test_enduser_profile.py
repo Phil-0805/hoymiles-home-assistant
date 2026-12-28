@@ -733,6 +733,7 @@ async def test_enduser_options_exclude_home_controls_and_unrelated_pv2_selection
         "station_timezone",
         "history_interval",
         "enduser_flow_direction",
+        "enduser_inverter_status",
     }
     assert (
         result["data_schema"]({"station_timezone": "UTC"})["enduser_flow_direction"]
@@ -751,6 +752,7 @@ async def test_enduser_options_exclude_home_controls_and_unrelated_pv2_selection
         "station_timezone": "UTC",
         "history_interval": "off",
         "enduser_flow_direction": "reverse_grid_and_battery",
+        "enduser_inverter_status": False,
     }
 
 

@@ -23,6 +23,8 @@ from custom_components.hoymiles_home.sensor import async_setup_entry as setup_se
 
 CURRENT = {"id": 4, "type": 3, "station_id": 123}
 STALE = {"id": 5, "type": 3, "station_id": 123}
+HOME_INVERTER = {**CURRENT, "model": "HMS-800-2WB", "sn": "ABCDEF000004"}
+HOME_ADDITION = {**STALE, "model": "HMT-2250-6T", "sn": "ABCDEF000005"}
 
 
 def account(hass, profile="installer", state=ConfigEntryState.NOT_LOADED):
@@ -73,18 +75,18 @@ async def test_installer_discovery_rechecks_without_reloading(hass, api, respons
         coordinator.data = await coordinator._async_update_data()
         await setup_sensor(hass, entry, Mock())
         assert registry.async_get_device_by_identifier((DOMAIN, "inverter_4"), entry.entry_id)
-        assert coordinator._installer_tree_task is None
-        deadline = coordinator._installer_tree_refresh_at
+        assert coordinator._device_tree_task is None
+        deadline = coordinator._device_tree_refresh_at
 
         if isinstance(response, Exception):
             api.async_device_tree.side_effect = response
         else:
             api.async_device_tree.return_value = response
-        coordinator._installer_tree_refresh_at = datetime.now(UTC) - timedelta(seconds=1)
+        coordinator._device_tree_refresh_at = datetime.now(UTC) - timedelta(seconds=1)
         coordinator.data = await coordinator._async_update_data()
-        await coordinator._installer_tree_task
+        await coordinator._device_tree_task
         assert coordinator.last_update_success
-        assert coordinator._installer_tree_refresh_at >= deadline
+        assert coordinator._device_tree_refresh_at >= deadline
 
         added = registry.async_get_device_by_identifier((DOMAIN, "inverter_5"), entry.entry_id)
         if response == [CURRENT, STALE]:
@@ -107,14 +109,99 @@ async def test_installer_unload_cancels_pending_discovery(hass, api):
     coordinator = HoymilesHomeCoordinator(hass, api, 123)
     coordinator.data = await coordinator._async_update_data()
     api.async_device_tree.side_effect = hold_tree
-    coordinator._installer_tree_refresh_at = datetime.now(UTC)
+    coordinator._device_tree_refresh_at = datetime.now(UTC)
     await coordinator._async_update_data()
     try:
         await asyncio.wait_for(started.wait(), timeout=1)
     finally:
         await coordinator.async_shutdown()
-    assert coordinator._installer_tree_task.cancelled()
+    assert coordinator._device_tree_task.cancelled()
     assert coordinator.inverters == [CURRENT]
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        [{"id": 1, "type": 2, "devices": [HOME_INVERTER, HOME_ADDITION]}],
+        [HOME_ADDITION],
+        [{**HOME_INVERTER, "sn": "ABCDEF111111"}, HOME_ADDITION],
+        [HOME_INVERTER, {**HOME_ADDITION, "station_id": 456}],
+        [HOME_INVERTER, HOME_ADDITION, HOME_ADDITION],
+        [HOME_INVERTER, {**HOME_ADDITION, "sn": 123}],
+        [HOME_INVERTER, HOME_ADDITION, {"id": 222, "type": 12}],
+    ],
+)
+async def test_read_only_home_discovers_only_valid_additions(hass, api, candidate):
+    api.profile = "home"
+    api.supports_home_features = True
+    initial = [{"id": 1, "type": 2, "devices": [HOME_INVERTER]}]
+    api.async_device_tree.side_effect = [initial, candidate]
+    api.async_enrich_inverters = AsyncMock(return_value=[HOME_INVERTER])
+    entry = account(hass, profile="home")
+    coordinator = entry.runtime_data = HoymilesHomeCoordinator(hass, api, 123)
+    add_entities = Mock()
+    try:
+        with patch.object(coordinator.module_polling, "start"):
+            coordinator.data = await coordinator._async_update_data()
+            await setup_sensor(hass, entry, add_entities)
+            add_entities.reset_mock()
+            coordinator._device_tree_refresh_at = datetime.now(UTC)
+            coordinator.data = await coordinator._async_update_data()
+            await coordinator._device_tree_task
+
+        if len(candidate) == 1 and candidate[0]["type"] == 2:
+            assert coordinator.inverters == [HOME_INVERTER, HOME_ADDITION]
+            assert coordinator.data["device_tree"] == candidate
+            add_entities.assert_called_once()
+            new_entities = add_entities.call_args.args[0]
+            assert len(new_entities) == 6 * 3
+            assert all(f"{entry.entry_id}_5_pv" in item.unique_id for item in new_entities)
+        else:
+            assert coordinator.device_tree == initial
+            assert coordinator.inverters == [HOME_INVERTER]
+            add_entities.assert_not_called()
+        assert api.async_device_tree.await_count == 2
+        api.async_enrich_inverters.assert_awaited_once()
+    finally:
+        await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("control", ["battery_controls", "device_controls", "sleep_controls"])
+async def test_home_discovery_keeps_write_enabled_topologies_fixed(hass, api, control):
+    api.profile = "home"
+    api.supports_home_features = True
+    api.async_device_tree.return_value = [HOME_INVERTER]
+    api.async_enrich_inverters = AsyncMock(return_value=[HOME_INVERTER])
+    coordinator = HoymilesHomeCoordinator(hass, api, 123, **{control: True})
+    try:
+        with patch.object(coordinator, "_start_background_reads") as start:
+            coordinator.data = await coordinator._async_update_data()
+        assert coordinator._device_tree_refresh_at is None
+        start.assert_called_once()
+        api.async_device_tree.assert_awaited_once_with(123)
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_home_discovery_discards_a_response_after_permission_changes(hass, api):
+    api.profile = "home"
+    api.supports_home_features = True
+    coordinator = HoymilesHomeCoordinator(hass, api, 123)
+    coordinator.device_tree = [HOME_INVERTER]
+    coordinator.inverters = [HOME_INVERTER]
+
+    async def change_permissions(station_id):
+        coordinator.battery_controls = True
+        return [HOME_INVERTER, HOME_ADDITION]
+
+    api.async_device_tree.side_effect = change_permissions
+    try:
+        await coordinator._async_refresh_device_tree()
+        assert coordinator.device_tree == [HOME_INVERTER]
+        assert coordinator.inverters == [HOME_INVERTER]
+        api.async_device_tree.assert_awaited_once_with(123)
+    finally:
+        await coordinator.async_shutdown()
 
 
 @pytest.mark.parametrize(

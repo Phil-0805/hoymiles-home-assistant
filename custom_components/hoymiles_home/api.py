@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 import json
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from argon2.low_level import Type, hash_secret_raw
@@ -43,6 +43,7 @@ from .const import (
     BATTERY_SETTINGS_POLL_INTERVAL,
     BATTERY_USER_SETTINGS_URLS,
     DATA_BASE_URL,
+    ENDUSER_INVERTER_INDICATORS_URL,
     STATION_SETTING_READ_URL,
     STATION_SETTING_WRITE_URL,
     TOKEN_LIFETIME,
@@ -86,6 +87,7 @@ from .enduser import (
     normalize_tree as normalize_enduser_tree,
     parse_totals as parse_enduser_totals,
 )
+
 from .live_payload import LiveDelay, assess_live_payload
 from .errors import (
     HoymilesError,
@@ -95,6 +97,9 @@ from .errors import (
     HoymilesSettingsError,
     HoymilesTelemetryError,
 )
+
+if TYPE_CHECKING:
+    from .enduser_inverter import InverterTarget
 
 _WEB_STATION_LIST = f"{DATA_BASE_URL}/pvm/api/0/station/select_by_page"
 _WEB_DEVICE_TREE = f"{DATA_BASE_URL}/pvm/api/0/station/select_device_of_tree"
@@ -113,6 +118,7 @@ _MONITORING_REQUESTS = frozenset(
 _ENDUSER_REQUESTS = _MONITORING_REQUESTS | {
     _ENDUSER_STATION_LIST,
     _ENDUSER_STATION_METADATA,
+    ENDUSER_INVERTER_INDICATORS_URL,
 }
 
 
@@ -1018,6 +1024,31 @@ class HoymilesHomeClient:
         if data is not None and not isinstance(data, dict):
             raise HoymilesConnectionError("Unexpected station totals response")
         return data or {}
+
+    async def async_enduser_inverter_status(
+        self, station_id: int, target: InverterTarget
+    ) -> object:
+        """Read the selected Enduser storage inverter via the web detail request."""
+        if self.profile != "enduser":
+            raise CloudDiagnosticError(
+                "unsupported_profile_operation",
+                "Enduser inverter status requires S-Miles Enduser",
+            )
+        await self.async_ensure_login()
+        if await self._async_enduser_classification(station_id) not in ES_CLASSIFICATIONS:
+            raise CloudDiagnosticError(
+                "unsupported_profile_operation", "Inverter status requires an Enduser storage plant"
+            )
+        return self._unwrap(
+            await self._json(
+                ENDUSER_INVERTER_INDICATORS_URL,
+                {
+                    "sid": station_id,
+                    "type": 6,
+                    "inv_list": [{"id": target.identity, "sn": target.serial, "type": 6}],
+                },
+            )
+        )
 
     async def async_battery_temperatures(self, station_id: int) -> dict:
         """Read the battery device list used by the official topology display."""

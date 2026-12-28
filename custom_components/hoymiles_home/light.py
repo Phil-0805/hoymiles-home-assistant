@@ -6,7 +6,9 @@ from homeassistant.components.light import (
     ColorMode,
     LightEntity,
 )
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import HoymilesConfigEntry
@@ -17,7 +19,11 @@ from .device_settings_entity import DeviceSettingsEntity
 PARALLEL_UPDATES = 0
 
 
-async def async_setup_entry(hass, entry: HoymilesConfigEntry, async_add_entities):
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: HoymilesConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
     coordinator = entry.runtime_data
     if coordinator.device_controls:
         async_add_entities([HoymilesIndicatorLight(coordinator, entry)])

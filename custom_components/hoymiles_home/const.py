@@ -15,6 +15,7 @@ CONF_STATION_TIMEZONE = "station_timezone"
 CONF_CLIENT_PROFILE = "client_profile"
 CONF_REVERSE_ENDUSER_BATTERY_FLOW = "reverse_enduser_battery_flow"
 CONF_ENDUSER_FLOW_DIRECTION = "enduser_flow_direction"
+CONF_ENDUSER_INVERTER_STATUS = "enduser_inverter_status"
 ENDUSER_FLOW_DIRECTIONS = ("standard", "reverse_battery", "reverse_grid_and_battery")
 CLIENT_PROFILES = ("home", "installer", "enduser")
 CONF_HISTORY_INTERVAL = "history_interval"
@@ -32,6 +33,9 @@ AUTH_BASE_URLS = {
     4: "https://indapi.hoymiles.com",
 }
 DATA_BASE_URL = "https://neapi.hoymiles.com"
+ENDUSER_INVERTER_INDICATORS_URL = (
+    f"{DATA_BASE_URL}/pvm-data/api/0/indicators/data/select_real_indicators_data"
+)
 USER_AGENT = "sma/ad/2.12.1/159/0"
 
 BATTERY_USER_SETTINGS_URLS = (

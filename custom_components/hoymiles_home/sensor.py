@@ -41,7 +41,8 @@ from .const import (
     HISTORY_INTERVALS,
     HISTORY_FLUSH_SIGNAL,
 )
-from .coordinator import HoymilesConfigEntry
+from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
+from .enduser_inverter import OPERATING_MODES, EnduserInverterStatusPoller, OperatingMode
 from .energy import split_battery_power
 from .inverter import inverter_model, inverter_ports
 from .telemetry import (
@@ -304,6 +305,7 @@ STATION_SENSORS = (
             key=key,
             translation_key=key,
             entity_category=EntityCategory.DIAGNOSTIC,
+            entity_registry_enabled_default=False,
             value_fn=lambda data, field=key: data.get("live", {}).get(field),
             attributes_fn=_status_attributes,
         )
@@ -406,6 +408,14 @@ async def async_setup_entry(
             ]
         )
     async_add_entities(entities)
+    if enduser and coordinator.enduser_inverter_status is not None:
+        async_add_entities(
+            [
+                HoymilesEnduserOperatingStatusSensor(
+                    coordinator, entry, coordinator.enduser_inverter_status
+                )
+            ]
+        )
     if coordinator.home_features and coordinator.battery_controls:
         output = coordinator.output_settings
         read_only_added = False
@@ -495,6 +505,40 @@ async def async_setup_entry(
 
         entry.async_on_unload(coordinator.async_add_listener(add_battery_sensors))
         add_battery_sensors()
+
+
+class HoymilesEnduserOperatingStatusSensor(HoymilesEntity, SensorEntity):
+    """Report the inverter's operating mode with independent cloud freshness."""
+
+    _attr_translation_key = "enduser_inverter_operating_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_options = list(OPERATING_MODES)
+
+    def __init__(
+        self,
+        coordinator: HoymilesHomeCoordinator,
+        entry: HoymilesConfigEntry,
+        poller: EnduserInverterStatusPoller,
+    ) -> None:
+        super().__init__(coordinator)
+        self._poller = poller
+        self._attr_unique_id = f"{entry.entry_id}_enduser_inverter_operating_status"
+        self._attr_device_info = station_device_info(entry.data[CONF_STATION_ID])
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._poller.sample is not None
+
+    @property
+    def native_value(self) -> OperatingMode | None:
+        sample = self._poller.sample
+        return sample.mode if sample is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        sample = self._poller.sample
+        return {"source_timestamp": sample.timestamp.isoformat()} if sample else None
 
 
 class HoymilesReadOnlyOutputPowerSensor(HoymilesEntity, SensorEntity):

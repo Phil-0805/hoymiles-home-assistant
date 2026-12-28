@@ -153,6 +153,42 @@ def pv_only_topology(tree: Any, *, station_id: int | None = None) -> bool:
     return not _has_storage(tree) and visit(tree) and inverters > 0
 
 
+def added_pv_inverters(
+    previous: Any, current: Any, station_id: int
+) -> list[dict[str, Any]]:
+    """Find additions in two validated PV trees with stable existing inverter IDs."""
+    if not (
+        pv_only_topology(previous, station_id=station_id)
+        and pv_only_topology(current, station_id=station_id)
+    ):
+        return []
+
+    def index(tree: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+        pending = list(tree)
+        result = {}
+        while pending:
+            node = pending.pop()
+            if node["type"] == 3:
+                result[node["id"]] = node
+            pending.extend(node.get("devices") or [])
+            pending.extend(node.get("children") or [])
+        return result
+
+    old, new = index(previous), index(current)
+    if any(
+        identity not in new or node.get("sn") != new[identity].get("sn")
+        for identity, node in old.items()
+    ):
+        return []
+    additions = [node for identity, node in new.items() if identity not in old]
+    if any(
+        node.get("sn") is not None and not isinstance(node["sn"], str)
+        for node in additions
+    ):
+        return []
+    return additions
+
+
 def standalone_hms_assessment(
     tree: Any, enriched: Any = None, *, station_id: int | None = None
 ) -> tuple[dict | None, str]:

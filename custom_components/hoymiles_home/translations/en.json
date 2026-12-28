@@ -113,6 +113,7 @@
       "battery_sleep": {"name": "Put battery to sleep"},
       "battery_wake": {"name": "Wake battery"},"refresh_battery_settings": {"name": "Refresh battery settings"}, "refresh_output_power": {"name": "Refresh output power settings"}, "refresh_battery_cutoffs": {"name": "Refresh battery cutoffs"}, "refresh_device_settings": {"name": "Refresh heating and display settings"}},
     "sensor": {
+      "enduser_inverter_operating_status": {"name": "Storage inverter operating status", "state": {"on_grid": "Grid-connected", "off_grid": "Off-grid", "bypass": "Bypass"}},
       "output_power_limit_read_only": {"name": "Output power limit (read-only)"},
       "pv_power_history": {"name": "PV power (history)"},
       "load_power_history": {"name": "Load power (history)"},
@@ -181,11 +182,13 @@
         "title": "Plant options",
         "description": "Compare the power directions with S-Miles Enduser or a grid meter before changing the correction.",
         "data_description": {
+          "enduser_inverter_status": "Read the reported operating mode of one storage inverter. Use the plant’s timezone for cloud timestamps.",
           "enduser_flow_direction": "Applies to new readings for this plant.",
           "history_interval": "Choose how often the optional history sensors publish a sample.",
           "station_timezone": "Use the plant’s timezone for daily energy totals."
         },
         "data": {
+          "enduser_inverter_status": "Read storage inverter operating status (experimental)",
           "enduser_flow_direction": "Power direction correction",
           "history_interval": "History sampling",
           "station_timezone": "Station timezone"

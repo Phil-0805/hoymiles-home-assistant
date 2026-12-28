@@ -73,6 +73,14 @@ def test_battery_activity_uses_only_brs(code, activity):
     assert battery_activity({"brs": code, "ems": 2, "chs": 1}) == activity
 
 
+def test_raw_battery_diagnostics_are_disabled_for_new_entities():
+    sensors = {description.key: description for description in STATION_SENSORS}
+    for key in ("ems", "brs", "chs", "bhs"):
+        assert not sensors[key].entity_registry_enabled_default
+    for key in ("battery_soc", "battery_activity"):
+        assert sensors[key].entity_registry_enabled_default
+
+
 @pytest.mark.parametrize("source", ["auto", "pv", "pv2"])
 async def test_options_flow_preserves_entry_and_other_options(hass, source):
     data = {"username": "test@example.com", "password": "secret", "station_id": 123}

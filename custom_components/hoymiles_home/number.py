@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from homeassistant.components.number import NumberEntity
+from homeassistant.components.number import NumberDeviceClass, NumberEntity
 from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfPower, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -83,6 +83,7 @@ class HoymilesBatteryReserveSocNumber(HoymilesEntity, NumberEntity):
     _setting_key = "reserve_soc"
     _attr_translation_key = "battery_reserve_soc"
     _attr_entity_category = EntityCategory.CONFIG
+    _attr_device_class = NumberDeviceClass.BATTERY
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_native_min_value = 10
     _attr_native_max_value = 100
@@ -149,6 +150,8 @@ class HoymilesDeviceSettingNumber(DeviceSettingsEntity, NumberEntity):
         self.field = field
         self._attr_native_max_value = maximum
         self._attr_native_unit_of_measurement = unit
+        if field in OFF_DELAY_FIELDS:
+            self._attr_device_class = NumberDeviceClass.DURATION
 
     @property
     def available(self):
@@ -189,6 +192,7 @@ class HoymilesBatteryCutoffNumber(DeviceSettingsEntity, NumberEntity):
     """Separate app cutoffs from Android DisChargeActivity, action 1537."""
 
     _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_device_class = NumberDeviceClass.BATTERY
     _attr_native_step = 1
 
     def __init__(self, coordinator, entry, field):
@@ -227,6 +231,7 @@ class HoymilesBatteryCutoffNumber(DeviceSettingsEntity, NumberEntity):
 
 
 class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
+    _attr_device_class: NumberDeviceClass | None = NumberDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.WATT
     _attr_native_step = 1
     _attr_native_min_value = 100
@@ -294,6 +299,7 @@ class HoymilesOutputPowerNumber(DeviceSettingsEntity, NumberEntity):
 
 
 class HoymilesHiFlowOutputPowerNumber(HoymilesOutputPowerNumber):
+    _attr_device_class = None
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_native_min_value = 2
     _percentage = True

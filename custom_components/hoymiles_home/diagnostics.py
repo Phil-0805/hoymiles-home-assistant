@@ -262,6 +262,8 @@ async def async_get_config_entry_diagnostics(
     )
     standalone = target is not None
     sleep_controls = getattr(coordinator, "battery_sleep", None)
+    status_poller = getattr(coordinator, "enduser_inverter_status", None)
+    inverter_status = status_poller.sample if status_poller is not None else None
     direction = live.get("_enduser_battery_direction")
     direction = direction if isinstance(direction, dict) else {}
     flow = direction.get("flow")
@@ -283,6 +285,11 @@ async def async_get_config_entry_diagnostics(
             profile if profile in {"home", "installer", "enduser"} else "unknown"
         ),
         "device_tree_required": profile != "enduser",
+        "enduser_inverter_status": {
+            "enabled": status_poller is not None,
+            "status": status_poller.outcome if status_poller is not None else "disabled",
+            "operating_mode": inverter_status.mode if inverter_status is not None else None,
+        },
         "live_schema": (
             live.get("_enduser_schema")
             if live.get("_enduser_schema") in {"es", "power"}

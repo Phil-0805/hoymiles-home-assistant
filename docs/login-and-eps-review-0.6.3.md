@@ -46,16 +46,52 @@ password handling and should remain visible while supported.
 
 ## Enduser grid status and EPS
 
-The [discussion #89](https://github.com/Phil-0805/hoymiles-home-assistant/discussions/89)
-reporter confirmed that the first plant status they inspected does not
-reflect EPS. Enduser V3.15.0 has a separate local equipment view,
-`LdRealtimeDianwangFragment`, which prints `grid.smConnectStatus` and
-per-phase voltages from `LdRealDataEsModel`. The app populates that model in
-`ClientTest` from the local device protobuf stream. The inspected public
-web inverter-detail path reads device details
-but did not establish the reported app field or its semantics for Enduser.
+The second screenshot in [discussion #89](https://github.com/Phil-0805/hoymiles-home-assistant/discussions/89)
+matches the S-Miles Cloud storage inverter table. It shows the inverter
+operating in grid-connected mode while the EPS phases already have voltage.
+EPS voltage alone therefore cannot show that backup power has taken over.
+Inverter operating mode, grid availability and power supplied to backup loads
+are separate measurements.
 
-There is still no confirmed Enduser cloud field for a grid outage or active
-EPS supply. A report showing the exact inverter-detail label and value during
-normal operation and a naturally occurring outage would help identify the
-correct signal. Zero grid power alone is insufficient to identify either state.
+The public web client defines that table in `INVERTER_TABS`, group 6. The
+operating status is `inv_state`. `veps_a`, `veps_b` and `veps_c` display
+EPS phase voltages independently. The device view in `index-Cj3eq09Y.js`
+reads the table with `getRealTimeIndicators` and renders each row's
+`fmt_val`, with `val` as a fallback. It records `last_data_time`.
+The request is a POST to `/pvm-data/api/0/indicators/data/select_real_indicators_data`
+with station `sid`, group `type: 6` and an `inv_list` containing the
+selected inverter's `id`, `sn` and device `type`. For this beta the
+integration uses only the single type-6 inverter case.
+
+The Enduser V3.15.0 archive independently registers the same route as
+`PVM-DATA_DATA_SELECT_REAL_INDICATORS_DATA`. For the ES indicators view,
+`EsRealDataListActivity` calls `HttpHelper.M1` with `sid`, group type and
+the selected inverter list. `EEsIndicatorsType.TYPE_INVERTER_ES` assigns
+group 6. `EsRealdataListBean` models `last_data_time` and rows with `key`,
+`fmt_val` and `val`. The SHA-256 of the APK's
+`assets/domain/online_domain.json` is
+`e16d2641adf71080a378df19a63f29abe1bb641ad8963fb82803d196ef97c873`.
+The separate Android `LdRealtimeDianwangFragment` reads local device protobuf
+fields. Its meter status is a different signal.
+
+### Trying the beta sensor
+
+Enable **Read storage inverter operating status (experimental)** in the
+Enduser plant options. The integration checks the validated Enduser tree at
+most hourly and reads the operating mode at most once per minute when one
+eligible target is known. Regular station monitoring has its own update path.
+The sensor recognizes the displayed labels **On-grid Mode**, the German
+label shown in the discussion, **Off-grid Mode** and **Bypass Mode**.
+It accepts those labels only from `inv_state`. Numeric state codes remain
+unmapped. The sensor requires a source timestamp no older than three minutes.
+An offset in the timestamp takes precedence. For a timestamp without an offset
+the beta uses the configured plant timezone and rejects ambiguous clock times.
+
+Compare **Storage inverter operating status** with the inverter table
+during normal operation. If the plant naturally enters island operation,
+a Home Assistant state trigger to `off_grid` can report that the inverter
+entered that mode. Such a notification establishes the inverter's reported
+mode. Verification of a utility outage or EPS actively carrying a load
+still requires other evidence. Cloud response timing and account permissions
+remain untested on the discussion reporter's installation. Diagnostics show
+the feature status and a recognized mode without serials or raw response text.

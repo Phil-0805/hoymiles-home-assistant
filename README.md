@@ -100,6 +100,7 @@ Under **Settings → Devices & services → Hoymiles S-Miles Home → Configure*
 | **Additional inverter telemetry** | Optional inverter temperature, frequency and AC voltage where available |
 | **PV power source** | Automatic uses `pv2` when supplied and falls back to `pv`. Choose either cloud field explicitly only after comparing it with the app. A reported zero is a valid measurement. Available on Home and Installer. |
 | **Flow direction** | Enduser only. Keep the default unless the app comparison shows reversed battery or grid readings. Choose the supported correction for that plant. |
+| **Storage inverter operating status (experimental)** | Enduser only. Off by default. Reads the cloud-reported inverter operating mode for one supported storage inverter at most once per minute. Compare it with the S-Miles Cloud inverter table. [Details and limits](docs/login-and-eps-review-0.6.3.md#trying-the-beta-sensor) |
 | **Station timezone** | Sets the local day boundary for daily energy and the dates used for chart requests. Defaults to the Home Assistant timezone. Choose the plant's local timezone if it differs. |
 | **History sampling** | Defaults to Off. Select 10, 15, 30 or 60 seconds for the optional history sensors. See the [Recorder setup guide](docs/history-sampling-usage.md). |
 
@@ -149,7 +150,19 @@ In the automation editor, device controls use their normal Home Assistant
 actions, such as **Number: Set value** and **Button: Press**. Available controls
 and their opt-in settings are listed above.
 
+With the experimental Enduser operating status enabled, a state trigger to
+`off_grid` can notify you that the inverter reports island operation.
+The sensor describes the reported operating mode. Active backup supply and
+utility outages require separate signals.
+
 ## Device compatibility
+
+Starting with v0.6.3, the integration checks for new inverters at most hourly
+while Live data is available. This covers Installer, and Home for validated
+PV-only plants with all write controls off. Home adds inverters when the
+previously detected inverter identities are still present. Reload the Home
+entry after replacing or removing a device, changing a hybrid installation,
+or changing the topology of a plant with write controls enabled.
 
 | Setup | Evidence so far |
 | --- | --- |

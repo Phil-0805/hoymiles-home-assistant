@@ -5,6 +5,7 @@ import logging
 from .const import (
     AUTH_BASE_URLS,
     DATA_BASE_URL,
+    ENDUSER_INVERTER_INDICATORS_URL,
     HIFLOW_OUTPUT_POWER_ACTION,
     STATION_FEATURES_URL,
     STATION_FIND_URL,
@@ -48,6 +49,7 @@ _KNOWN_STAGES.update(
         f"{DATA_BASE_URL}/pvm/api/0/station/find": "station_validation",
         f"{DATA_BASE_URL}/pvm/api/0/station/select_device_of_tree": "station_validation",
         f"{DATA_BASE_URL}/pvm-data/api/0/station/data/count_station_real_data": "station_realtime",
+        ENDUSER_INVERTER_INDICATORS_URL: "enduser_inverter_status",
         f"{DATA_BASE_URL}/pvmc/api/0/station/select_by_page_c": "station_discovery",
         f"{DATA_BASE_URL}/pvmc/api/0/station/select_device_c": "station_validation",
         f"{DATA_BASE_URL}/pvmc/api/0/station/get_sd_uri_c": "live_uri_mobile",

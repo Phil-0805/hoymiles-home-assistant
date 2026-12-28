@@ -2,7 +2,9 @@
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import HoymilesConfigEntry
 from .entity import HoymilesEntity, station_device_info
@@ -15,7 +17,9 @@ PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass, entry: HoymilesConfigEntry, async_add_entities
+    hass: HomeAssistant,
+    entry: HoymilesConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities([HoymilesRefreshBatterySettingsButton(coordinator, entry)])

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import available_timezones
 
 import voluptuous as vol
@@ -32,6 +32,7 @@ from .const import (
     CONF_CLIENT_PROFILE,
     CONF_DEVICE_CONTROLS,
     CONF_ENDUSER_FLOW_DIRECTION,
+    CONF_ENDUSER_INVERTER_STATUS,
     CONF_HISTORY_INTERVAL,
     CONF_INVERTER_DETAILS,
     CONF_SLEEP_CONTROLS,
@@ -43,6 +44,9 @@ from .const import (
 )
 from .enduser import flow_direction_option
 from .telemetry import PV_POWER_SOURCE, PV_POWER_SOURCES
+
+if TYPE_CHECKING:
+    from .coordinator import HoymilesConfigEntry
 
 
 def _profile_selector(default="home"):
@@ -112,7 +116,7 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry):
+    def async_get_options_flow(config_entry: HoymilesConfigEntry) -> HoymilesHomeOptionsFlow:
         return HoymilesHomeOptionsFlow()
 
     def __init__(self) -> None:
@@ -120,11 +124,13 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._credentials: dict[str, str] = {}
         self._stations: list[dict[str, Any]] = []
 
-    async def async_step_reauth(self, entry_data) -> ConfigFlowResult:
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
         """Renew credentials on the existing entry, retaining all identities."""
         return await self.async_step_reauth_confirm()
 
-    async def async_step_reauth_confirm(self, user_input=None) -> ConfigFlowResult:
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         return await self._async_update_account(
             self._get_reauth_entry(), "reauth_confirm", user_input
         )
@@ -393,7 +399,9 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
     """Allow comparison of PV fields without recreating the station."""
 
-    async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         profile = self.config_entry.data.get(CONF_CLIENT_PROFILE, "home")
         if profile == "enduser":
             return await self.async_step_enduser(user_input)
@@ -441,7 +449,9 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
         )
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 
-    async def async_step_enduser(self, user_input=None) -> ConfigFlowResult:
+    async def async_step_enduser(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Expose the options supported by the Enduser monitoring profile."""
         if user_input is not None:
             return self.async_create_entry(
@@ -453,6 +463,11 @@ class HoymilesHomeOptionsFlow(config_entries.OptionsFlow):
             data_schema=vol.Schema(
                 {
                     **_history_selector(self.config_entry.options),
+                    vol.Optional(
+                        CONF_ENDUSER_INVERTER_STATUS,
+                        default=self.config_entry.options.get(CONF_ENDUSER_INVERTER_STATUS)
+                        is True,
+                    ): BooleanSelector(),
                     vol.Optional(
                         CONF_ENDUSER_FLOW_DIRECTION,
                         default=flow_direction_option(self.config_entry.options),

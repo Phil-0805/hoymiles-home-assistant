@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, call, patch
 
 import pytest
+from homeassistant.components.number import NumberDeviceClass
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
@@ -65,6 +66,8 @@ async def test_hiflow_uses_percentage_protocol_from_fresh_read_through_confirmat
     percent = HoymilesHiFlowOutputPowerNumber(coordinator, ENTRY)
     watts = HoymilesOutputPowerNumber(coordinator, ENTRY)
     try:
+        assert watts.device_class is NumberDeviceClass.POWER
+        assert percent.device_class is None
         assert await manager._async_refresh()
         assert percent.available and percent.native_value == 80
         assert not watts.available and watts.native_value is None

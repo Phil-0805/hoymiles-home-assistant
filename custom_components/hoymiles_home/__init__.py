@@ -17,6 +17,7 @@ from .const import (
     CONF_BATTERY_CONTROLS,
     CONF_CLIENT_PROFILE,
     CONF_DEVICE_CONTROLS,
+    CONF_ENDUSER_INVERTER_STATUS,
     CONF_INVERTER_DETAILS,
     CONF_SLEEP_CONTROLS,
     CONF_STATION_ID,
@@ -84,6 +85,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
             inverter_details=entry.options.get(CONF_INVERTER_DETAILS, False),
             station_timezone=station_timezone,
             reverse_enduser_battery_flow="reverse_battery_flow_for" in client_options,
+            enduser_inverter_status=entry.options.get(CONF_ENDUSER_INVERTER_STATUS) is True,
         )
         entry.runtime_data = coordinator
         await coordinator.async_initialize()

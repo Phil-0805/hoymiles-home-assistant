@@ -113,6 +113,7 @@
       "battery_sleep": {"name": "Batterie in Ruhezustand versetzen"},
       "battery_wake": {"name": "Batterie aufwecken"},"refresh_battery_settings": {"name": "Batterieeinstellungen aktualisieren"}, "refresh_output_power": {"name": "Ausgangsleistung aktualisieren"}, "refresh_battery_cutoffs": {"name": "Lade-/Entladeschluss aktualisieren"}, "refresh_device_settings": {"name": "Heizungs- und Displayeinstellungen aktualisieren"}},
     "sensor": {
+      "enduser_inverter_operating_status": {"name": "Betriebsstatus des Speicherwechselrichters", "state": {"on_grid": "Netzgebunden", "off_grid": "Inselbetrieb", "bypass": "Bypass"}},
       "output_power_limit_read_only": {"name": "Ausgangsleistungsgrenze (nur Lesen)"},
       "pv_power_history": {"name": "PV-Leistung (Historie)"},
       "load_power_history": {"name": "Hausverbrauch (Historie)"},
@@ -181,11 +182,13 @@
         "title": "Anlagenoptionen",
         "description": "Vergleiche die Leistungsrichtungen mit S-Miles Enduser oder einem Netzzähler, bevor du die Korrektur änderst.",
         "data_description": {
+          "enduser_inverter_status": "Liest den gemeldeten Betriebsmodus eines Speicherwechselrichters. Für Cloud-Zeitstempel die Zeitzone der Anlage verwenden.",
           "enduser_flow_direction": "Gilt für neue Messwerte dieser Anlage.",
           "history_interval": "Lege fest, wie oft die optionalen Historiensensoren einen Messwert veröffentlichen.",
           "station_timezone": "Verwende für die Tagesenergiewerte die Zeitzone der Anlage."
         },
         "data": {
+          "enduser_inverter_status": "Betriebsstatus des Speicherwechselrichters abrufen (experimentell)",
           "enduser_flow_direction": "Vorzeichenkorrektur",
           "history_interval": "Historien-Abtastung",
           "station_timezone": "Zeitzone der Anlage"
