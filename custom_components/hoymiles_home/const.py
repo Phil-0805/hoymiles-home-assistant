@@ -18,6 +18,7 @@ CONF_ENDUSER_FLOW_DIRECTION = "enduser_flow_direction"
 CONF_ENDUSER_INVERTER_STATUS = "enduser_inverter_status"
 ENDUSER_FLOW_DIRECTIONS = ("standard", "reverse_battery", "reverse_grid_and_battery")
 CLIENT_PROFILES = ("home", "installer", "enduser")
+SETUP_REPAIR_REASONS = ("home_app_required", "account_action_required")
 CONF_HISTORY_INTERVAL = "history_interval"
 HISTORY_FLUSH_SIGNAL = "hoymiles_home_history_flush_{}"
 HISTORY_INTERVALS = ("off", "10", "15", "30", "60")

@@ -13,6 +13,7 @@ from custom_components.hoymiles_home.api import (
     HoymilesAuthError,
     HoymilesConnectionError,
 )
+from custom_components.hoymiles_home.cloud_logging import CloudDiagnosticError
 from custom_components.hoymiles_home.config_flow import HoymilesHomeConfigFlow
 from custom_components.hoymiles_home.const import DOMAIN
 
@@ -155,6 +156,8 @@ async def test_concurrent_flows_reserve_same_station_across_accounts(hass, clien
     [
         (HoymilesAuthError("synthetic auth failure"), "invalid_auth"),
         (HoymilesConnectionError("synthetic network failure"), "cannot_connect"),
+        (CloudDiagnosticError("account_action_required", "Synthetic"), "account_action_required"),
+        (CloudDiagnosticError("home_app_required", "Synthetic"), "home_app_required"),
         (RuntimeError("synthetic unexpected failure"), "unknown"),
     ],
 )

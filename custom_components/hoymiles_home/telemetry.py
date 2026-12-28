@@ -5,7 +5,7 @@ from typing import Any
 
 PV_POWER_SOURCE = "pv_power_source"
 PV_POWER_SOURCES = ("auto", "pv", "pv2")
-BATTERY_ACTIVITY = {0: "idle", 1: "charging", 2: "discharging"}
+BATTERY_ACTIVITY: dict[int | float, str] = {0: "idle", 1: "charging", 2: "discharging"}
 STATUS_FIELDS = ("ems", "brs", "chs", "bhs")
 
 
@@ -14,7 +14,7 @@ def live_connected(live: dict[str, Any]) -> bool:
     return "con" not in live or number(live["con"]) == 1
 
 
-def number(value: Any) -> float | int | None:
+def number(value: object) -> float | int | None:
     """Accept finite numeric cloud values, excluding booleans."""
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
         return None
@@ -74,7 +74,9 @@ def battery_activity(live: dict[str, Any]) -> str | None:
     """
     if live.get("_enduser_schema") == "es":
         activity = live.get("_enduser_activity")
-        return activity if activity in {"idle", "charging", "discharging"} else None
+        if isinstance(activity, str) and activity in {"idle", "charging", "discharging"}:
+            return activity
+        return None
     code = number(live.get("brs"))
     if code is None:
         return None

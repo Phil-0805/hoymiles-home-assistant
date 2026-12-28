@@ -37,14 +37,16 @@ This HACS integration uses the [Home Assistant Core rules](https://contributors.
 | `entity-category`, `entity-device-class`, `entity-disabled-by-default` | Control and diagnostic entities use categories. Telemetry and compatible number controls use standard device classes, including battery SOC, watt output and timer duration. Raw battery status codes are disabled by default for new registry entries. Additional inverter detail, history and write controls are opt-in. |
 | `entity-translations`, `exception-translations`, `icon-translations` | English and German strings cover entities and action exceptions. `icons.json` holds the custom icons. |
 | `reconfiguration-flow` | The config entry menu can update account, password and app profile after validating access to the existing plant. The station and entity identities stay the same. |
-| `repair-issues` | An explicit S-Miles Home-only login response during setup with Installer or Enduser creates one repair per entry. It directs the user to Reconfigure and clears after successful setup or entry removal. Reauthentication handles rejected credentials. Temporary outages use the normal availability and retry paths. |
+| `repair-issues` | Installer and Enduser setup can raise one repair per entry. The Home-only response directs the user to Reconfigure. Confirmed interactive account flags direct the user to the required app step. Success or entry removal clears the repair. Reauthentication handles rejected credentials. Temporary outages use the normal availability and retry paths. |
 
 ## Platinum
 
 The client uses asynchronous I/O (`async-dependency`) and receives the Home
 Assistant-managed web session (`inject-websession`). Platform setup and
-account/options flow entry points are typed. Strict mypy checking across the
-whole integration (`strict-typing`) is still open.
+account/options flow entry points are typed. CI runs strict mypy on six
+modules covering energy calculation, URL validation, telemetry and the three
+chart decoders. This is a staged check. The `strict-typing` rule remains open
+until the entire integration is checked in strict mode.
 
 ## v0.6.3 issue triage
 

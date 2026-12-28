@@ -44,6 +44,16 @@ version. The integration keeps its existing explicit server challenge
 selection and regional HTTPS checks. CodeQL's finding reflects real legacy
 password handling and should remain visible while supported.
 
+### Interactive account steps
+
+The Installer and Enduser V3.15.0 `LoginActivity` callbacks handle
+pre-inspection flag `f=1` with a prompt to modify the password and `f=2`
+by opening the required email change. Home Assistant surfaces the app step
+as a setup or reconfiguration error and, for an existing entry that fails to
+load, in Repairs. The integration stops before sending the password proof
+when a flag requires interaction or has an invalid or unknown value. Only
+the two documented action flags produce an app-action repair.
+
 ## Enduser grid status and EPS
 
 The second screenshot in [discussion #89](https://github.com/Phil-0805/hoymiles-home-assistant/discussions/89)

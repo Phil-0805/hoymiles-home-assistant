@@ -288,12 +288,13 @@ async def test_stale_cleanup_keeps_devices_outside_the_safe_removal_scope(
 
 
 @pytest.mark.parametrize("resolution", ["reload", "remove"])
-async def test_explicit_home_app_requirement_creates_and_clears_repair(
-    hass, api, entry_in_setup, resolution
+@pytest.mark.parametrize("reason", ["home_app_required", "account_action_required"])
+async def test_explicit_login_requirement_creates_and_clears_repair(
+    hass, api, entry_in_setup, resolution, reason
 ):
     entry = entry_in_setup
     registry = ir.async_get(hass)
-    issue_id = f"home_app_required_{entry.entry_id}"
+    issue_id = f"{reason}_{entry.entry_id}"
     with (
         patch("custom_components.hoymiles_home.HoymilesHomeClient", return_value=api),
         patch.object(hass.config_entries, "async_forward_entry_setups", new=AsyncMock()),
@@ -303,12 +304,12 @@ async def test_explicit_home_app_requirement_creates_and_clears_repair(
             await async_setup_entry(hass, entry)
         assert registry.async_get_issue(DOMAIN, issue_id) is None
 
-        api.async_live.side_effect = CloudDiagnosticError("home_app_required", "Synthetic")
+        api.async_live.side_effect = CloudDiagnosticError(reason, "Synthetic")
         with pytest.raises(ConfigEntryError) as error:
             await async_setup_entry(hass, entry)
-        assert error.value.translation_key == "home_app_required"
+        assert error.value.translation_key == reason
         issue = registry.async_get_issue(DOMAIN, issue_id)
-        assert issue.translation_key == "home_app_required" and not issue.data
+        assert issue.translation_key == reason and not issue.data
 
         if resolution == "remove":
             await async_remove_entry(hass, entry)

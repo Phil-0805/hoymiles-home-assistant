@@ -36,6 +36,7 @@ from .const import (
     LIVE_MIN_INTERVAL,
     MAX_ENERGY_SAMPLE_GAP,
     MODULE_INTERVAL,
+    SETUP_REPAIR_REASONS,
     STATION_INTERVAL,
     STORAGE_VERSION,
 )
@@ -1156,11 +1157,11 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.data is None
                 and (self._installer_profile or self.station_only)
                 and isinstance(err, CloudDiagnosticError)
-                and err.reason == "home_app_required"
+                and err.reason in SETUP_REPAIR_REASONS
             ):
                 raise ConfigEntryError(
                     translation_domain=DOMAIN,
-                    translation_key="home_app_required",
+                    translation_key=err.reason,
                 ) from err
             if (
                 self.data is None

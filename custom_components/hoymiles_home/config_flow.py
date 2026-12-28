@@ -41,6 +41,7 @@ from .const import (
     DOMAIN,
     ENDUSER_FLOW_DIRECTIONS,
     HISTORY_INTERVALS,
+    SETUP_REPAIR_REASONS,
 )
 from .enduser import flow_direction_option
 from .telemetry import PV_POWER_SOURCE, PV_POWER_SOURCES
@@ -97,6 +98,8 @@ async def _async_has_station_access(
 
 def _station_error(error: HoymilesConnectionError) -> str:
     reason = getattr(error, "reason", None)
+    if reason in SETUP_REPAIR_REASONS:
+        return reason
     if reason == "unsupported_profile_operation":
         return "unsupported_station"
     if reason in {
@@ -236,7 +239,7 @@ class HoymilesHomeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_auth"
             except HoymilesConnectionError as err:
                 log_failure("login", err)
-                errors["base"] = "cannot_connect"
+                errors["base"] = _station_error(err)
             except Exception as err:  # noqa: BLE001
                 log_failure("login", err)
                 errors["base"] = "unknown"

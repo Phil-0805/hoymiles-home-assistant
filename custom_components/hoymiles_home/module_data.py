@@ -12,6 +12,7 @@ import io
 import re
 import struct
 import zlib
+from typing import TypedDict
 
 from .protobuf import ProtobufDecodeError, iter_fields
 from .telemetry import number
@@ -20,7 +21,14 @@ MAX_MODULE_BYTES = 8 * 1024 * 1024
 DETAIL_FIELDS = {5: "frequency", 6: "temperature", 7: "voltage"}
 
 
-def _floats(wire, value):
+class ModuleSnapshot(TypedDict):
+    date: str
+    inverters: dict[int, dict[str, float | str | None]]
+
+
+def _floats(wire: int, value: int | bytes) -> list[float]:
+    if not isinstance(value, bytes):
+        raise ProtobufDecodeError("Invalid module float data")
     if wire == 5:
         return [struct.unpack("<f", value)[0]]
     if wire == 2 and len(value) % 4 == 0:
@@ -28,19 +36,19 @@ def _floats(wire, value):
     raise ProtobufDecodeError("Invalid module float data")
 
 
-def _map_entry(raw):
+def _map_entry(raw: bytes) -> tuple[int, bytes]:
     key, value = None, None
     for field, wire, item in iter_fields(raw):
         if field == 1 and wire == 0:
             key = item
         elif field == 2 and wire == 2:
             value = item
-    if not isinstance(key, int) or key <= 0 or value is None:
+    if not isinstance(key, int) or key <= 0 or not isinstance(value, bytes):
         raise ProtobufDecodeError("Invalid module map entry")
     return key, value
 
 
-def decode_module_snapshot(raw: bytes, station_id: int, date: str) -> dict:
+def decode_module_snapshot(raw: bytes, station_id: int, date: str) -> ModuleSnapshot:
     """Decode only a matching station/day and aligned latest inverter sample."""
     if len(raw) > MAX_MODULE_BYTES:
         raise ProtobufDecodeError("Module response exceeds size limit")
@@ -58,9 +66,9 @@ def decode_module_snapshot(raw: bytes, station_id: int, date: str) -> dict:
     for field, wire, value in iter_fields(raw):
         if field == 1 and wire == 0:
             sid = value
-        elif field == 2 and wire == 2:
+        elif field == 2 and wire == 2 and isinstance(value, bytes):
             response_date = value.decode("utf-8")
-        elif field == 3 and wire == 2:
+        elif field == 3 and wire == 2 and isinstance(value, bytes):
             device_id, micro = _map_entry(value)
             if device_id in micros:
                 raise ProtobufDecodeError("Duplicate inverter in module response")
@@ -70,11 +78,12 @@ def decode_module_snapshot(raw: bytes, station_id: int, date: str) -> dict:
             "Module station/date mismatch", reason="station_date_mismatch"
         )
 
-    inverters = {}
+    inverters: dict[int, dict[str, float | str | None]] = {}
     for device_id, micro in micros.items():
-        times, values = [], {key: [] for key in DETAIL_FIELDS.values()}
+        times: list[str] = []
+        values: dict[str, list[float]] = {key: [] for key in DETAIL_FIELDS.values()}
         for field, wire, value in iter_fields(micro):
-            if field == 2 and wire == 2:
+            if field == 2 and wire == 2 and isinstance(value, bytes):
                 times.append(value.decode("utf-8"))
             elif field in DETAIL_FIELDS:
                 values[DETAIL_FIELDS[field]].extend(_floats(wire, value))

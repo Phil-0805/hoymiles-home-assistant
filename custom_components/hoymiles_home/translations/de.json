@@ -64,6 +64,8 @@
       }
     },
     "error": {
+      "account_action_required": "Schließe den erforderlichen Kontoschritt in der offiziellen Hoymiles-App ab und versuche es erneut.",
+      "home_app_required": "Hoymiles verlangt für dieses Konto S-Miles Home.",
       "cannot_connect": "Verbindung zu Hoymiles fehlgeschlagen",
       "invalid_auth": "Hoymiles hat die Anmeldung abgelehnt",
       "invalid_station": "Für diese Anlagen-ID wurden keine Geräte gefunden. Prüfe die Nummer und den Kontozugriff.",
@@ -80,12 +82,14 @@
     }
   },
   "issues": {
+    "account_action_required": {"title": "Hoymiles-Kontoschritt abschließen", "description": "Öffne die zu diesem Eintrag passende offizielle App S-Miles Installer oder S-Miles Enduser. Melde dich an und folge der Aufforderung zum Passwort oder zur E-Mail-Adresse. Lade anschließend den Integrationseintrag in Home Assistant neu. Falls sich Passwort oder E-Mail-Adresse geändert haben, speichere die neuen Zugangsdaten zuerst über Neu konfigurieren."},
     "home_app_required": {
       "title": "Kontotyp S-Miles Home auswählen",
       "description": "Hoymiles verlangt für dieses Konto ausdrücklich die App S-Miles Home. Prüfe, ob sich die Anlage in S-Miles Home öffnen lässt. Öffne danach unter Einstellungen → Geräte & Dienste das Menü des Integrationseintrags, wähle Neu konfigurieren und stelle den Kontotyp auf S-Miles Home."
     }
   },
   "exceptions": {
+    "account_action_required": {"message": "Schließe den erforderlichen Kontoschritt in der offiziellen Hoymiles-App ab und versuche es erneut."},
     "home_app_required": {"message": "Hoymiles verlangt für dieses Konto S-Miles Home."},
     "device_settings_refresh_failed": {"message": "Ein Teil der angeforderten Einstellungen konnte nicht aktualisiert werden. Prüfe den Anlagenstatus in der Hoymiles-App."},
     "invalid_reserve_soc": {"message": "Gib für die Reserve einen ganzzahligen Prozentwert von 10 bis 100 ein."},

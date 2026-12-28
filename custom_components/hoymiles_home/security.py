@@ -4,7 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 
-def trusted_hoymiles_url(url: str) -> bool:
+def trusted_hoymiles_url(url: object) -> bool:
     """Only send the account token to HTTPS endpoints owned by Hoymiles."""
     # urlsplit strips some control characters; reject them before parsing.
     if (
@@ -41,7 +41,7 @@ AUTH_REDIRECT_HOSTS = frozenset(
 AUTH_PATHS = frozenset({"/iam/pub/3/auth/pre-insp", "/iam/pub/3/auth/login"})
 
 
-def trusted_auth_base(value: str) -> bool:
+def trusted_auth_base(value: object) -> bool:
     """Routing responses may name only an exact production authentication base."""
     return isinstance(value, str) and value in {
         f"https://{host}{suffix}"
@@ -50,7 +50,7 @@ def trusted_auth_base(value: str) -> bool:
     }
 
 
-def trusted_auth_redirect(source: str, target: str) -> bool:
+def trusted_auth_redirect(source: str, target: object) -> bool:
     """Allow one same-operation auth reroute, not arbitrary token forwarding."""
     if not isinstance(target, str) or len(target) > 4096:
         return False

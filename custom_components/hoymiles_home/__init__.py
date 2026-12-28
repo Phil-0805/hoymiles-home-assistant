@@ -25,6 +25,7 @@ from .const import (
     DOMAIN,
     HISTORY_FLUSH_SIGNAL,
     PLATFORMS,
+    SETUP_REPAIR_REASONS,
 )
 from .coordinator import HoymilesConfigEntry, HoymilesHomeCoordinator
 from .device_migration import (
@@ -39,8 +40,12 @@ from .enduser import flow_direction_option
 from .telemetry import PV_POWER_SOURCE
 
 
-def _home_profile_issue_id(entry: HoymilesConfigEntry) -> str:
-    return f"home_app_required_{entry.entry_id}"
+def _clear_setup_repairs(
+    hass: HomeAssistant, entry: HoymilesConfigEntry, *, keep: str | None = None
+) -> None:
+    for reason in SETUP_REPAIR_REASONS:
+        if reason != keep:
+            ir.async_delete_issue(hass, DOMAIN, f"{reason}_{entry.entry_id}")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> bool:
@@ -107,26 +112,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> 
             await coordinator.async_shutdown()
         if (
             isinstance(err, ConfigEntryError)
-            and err.translation_key == "home_app_required"
+            and err.translation_key in SETUP_REPAIR_REASONS
         ):
+            _clear_setup_repairs(hass, entry, keep=err.translation_key)
             ir.async_create_issue(
                 hass,
                 DOMAIN,
-                _home_profile_issue_id(entry),
+                f"{err.translation_key}_{entry.entry_id}",
                 is_fixable=False,
                 severity=ir.IssueSeverity.ERROR,
-                translation_key="home_app_required",
+                translation_key=err.translation_key,
             )
         raise
-    ir.async_delete_issue(hass, DOMAIN, _home_profile_issue_id(entry))
+    _clear_setup_repairs(hass, entry)
     entry.async_on_unload(lambda: pool.release(account_key))
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: HoymilesConfigEntry) -> None:
-    """Clear the profile repair when its config entry is removed."""
-    ir.async_delete_issue(hass, DOMAIN, _home_profile_issue_id(entry))
+    """Clear login repairs when their config entry is removed."""
+    _clear_setup_repairs(hass, entry)
 
 
 async def async_remove_config_entry_device(

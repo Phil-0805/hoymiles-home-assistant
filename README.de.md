@@ -251,6 +251,11 @@ wenn Hoymiles beim Start mit Installer oder Enduser ausdrücklich S-Miles Home
 verlangt. Lässt sich die Anlage in S-Miles Home öffnen, wähle für den bestehenden
 Eintrag über **Neu konfigurieren** den Kontotyp Home.
 
+Installer und Enduser können außerdem einen Passwort- oder E-Mail-Schritt in
+der offiziellen App verlangen. Schließe ihn dort ab und lade anschließend den
+Integrationseintrag neu. Falls sich E-Mail-Adresse oder Passwort geändert
+haben, speichere zuerst die neuen Zugangsdaten über **Neu konfigurieren**.
+
 Bei Loginmeldungen die genaue App nennen: **S-Miles Home**, **S-Miles Installer**
 oder **S-Miles Enduser**, außerdem das gewählte Kontoprofil. Ein Weblogin allein
 bestätigt keinen Zugriff über die Home-API. Unvollständige Cloud-Felder können

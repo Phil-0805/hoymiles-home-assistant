@@ -253,6 +253,11 @@ or Enduser setup appears under **Settings → System → Repairs**. If the plant
 opens in S-Miles Home, use **Reconfigure** on the existing entry and choose the
 Home account type.
 
+Installer and Enduser may also require a password or email step in the
+official app. Complete that step there, then reload the integration entry.
+If the email or password changed, save the updated sign-in details with
+**Reconfigure** first.
+
 For login reports, name the exact app tested: **S-Miles Home**, **S-Miles
 Installer** or **S-Miles Enduser**, and the selected account profile. A website
 login alone does not establish access through the Home API. Incomplete cloud

@@ -518,15 +518,17 @@ class HoymilesHomeClient:
             )
         self._auth_dc = dc
         self._auth_state.auth_dc = dc
-        if (
-            not self.supports_home_features
-            and setting_integer(data.get("f", 0), 2**31 - 1) != 0
-        ):
-            self._cloud_report("login_challenge", "account_action_required", pre)
-            raise CloudDiagnosticError(
-                "account_action_required",
-                "Complete the required account action in the official app",
-            )
+        if not self.supports_home_features:
+            action = setting_integer(data.get("f", 0), 2**31 - 1)
+            if action in (1, 2):
+                self._cloud_report("login_challenge", "account_action_required", pre)
+                raise CloudDiagnosticError(
+                    "account_action_required",
+                    "Complete the required account action in the official app",
+                )
+            if action != 0:
+                self._cloud_report("login_challenge", "invalid_challenge", pre)
+                raise CloudDiagnosticError("invalid_challenge", "Invalid account challenge")
         try:
             nonce = data.get("n")
             if nonce is not None and (
