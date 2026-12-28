@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from .const import DEFAULT_PORT_COUNT
 
@@ -99,26 +99,36 @@ def inverter_ports(inverter: dict[str, Any]) -> range:
     return range(1, count + 1)
 
 
+class StandaloneInverter(TypedDict):
+    id: int
+    model: NotRequired[str]
+
+
+class StandaloneTarget(TypedDict):
+    inverter: StandaloneInverter
+    devices: tuple[tuple[int, int], ...]
+
+
 def standalone_hms_target(
-    tree: Any, enriched: Any = None, *, station_id: int | None = None
-) -> dict[str, Any] | None:
+    tree: object, enriched: object = None, *, station_id: int | None = None
+) -> StandaloneTarget | None:
     """Return a verified target; diagnostics use exactly the same assessment."""
     return standalone_hms_assessment(tree, enriched, station_id=station_id)[0]
 
 
-def _has_storage(value: Any) -> bool:
+def _has_storage(value: object) -> bool:
     """Treat storage anywhere in the tree as a veto, including conflicting metadata."""
     if isinstance(value, dict):
         return value.get("type") == 12 or any(_has_storage(v) for v in value.values())
     return isinstance(value, list) and any(_has_storage(v) for v in value)
 
 
-def pv_only_topology(tree: Any, *, station_id: int | None = None) -> bool:
+def pv_only_topology(tree: object, *, station_id: int | None = None) -> bool:
     """Check topology only, never infer a model or authorize a control target."""
     identities = set()
     inverters = 0
 
-    def visit(nodes):
+    def visit(nodes: object) -> bool:
         nonlocal inverters
         if not isinstance(nodes, list) or not nodes:
             return False
@@ -190,13 +200,15 @@ def added_pv_inverters(
 
 
 def standalone_hms_assessment(
-    tree: Any, enriched: Any = None, *, station_id: int | None = None
-) -> tuple[dict | None, str]:
+    tree: object, enriched: object = None, *, station_id: int | None = None
+) -> tuple[StandaloneTarget | None, str]:
     """Recognize one explicit HMS with optional DTU/repeater nodes."""
     return _standalone_assessment(tree, enriched, station_id=station_id)
 
 
-def standalone_output_target(tree, enriched, *, station_id):
+def standalone_output_target(
+    tree: object, enriched: object, *, station_id: int
+) -> StandaloneTarget | None:
     """Recognize a standalone inverter with a known output protocol."""
     target, _ = _standalone_assessment(
         tree, enriched, station_id=station_id, allow_hiflow=True
@@ -204,7 +216,9 @@ def standalone_output_target(tree, enriched, *, station_id):
     return target
 
 
-def standalone_pv_read_target(tree, *, station_id):
+def standalone_pv_read_target(
+    tree: object, *, station_id: int
+) -> StandaloneTarget | None:
     """Validate a single inverter for a station read without assuming its model."""
     target, _ = _standalone_assessment(
         tree, None, station_id=station_id, topology_only=True
@@ -213,18 +227,23 @@ def standalone_pv_read_target(tree, *, station_id):
 
 
 def _standalone_assessment(
-    tree, enriched, *, station_id, allow_hiflow=False, topology_only=False
-):
-    inverters = []
-    identities = set()
+    tree: object,
+    enriched: object,
+    *,
+    station_id: int | None,
+    allow_hiflow: bool = False,
+    topology_only: bool = False,
+) -> tuple[StandaloneTarget | None, str]:
+    inverters: list[StandaloneInverter] = []
+    identities: set[tuple[int, int]] = set()
     reason = "no_inverter"
 
-    def supported(model):
+    def supported(model: str) -> bool:
         return bool(_HMS_MODEL.fullmatch(model)) or (
             allow_hiflow and model == HIFLOW_800_MODEL
         )
 
-    def model_for(node):
+    def model_for(node: dict[str, Any]) -> str | None:
         nonlocal reason
         model = inverter_model(node)
         if supported(model):
@@ -264,7 +283,7 @@ def _standalone_assessment(
         reason = "unsupported_model"
         return model if supported(model) else None
 
-    def visit(nodes):
+    def visit(nodes: object) -> bool:
         nonlocal reason
         if not isinstance(nodes, list) or not nodes:
             reason = "invalid_children"
@@ -291,7 +310,7 @@ def _standalone_assessment(
                 return False
             identities.add((kind, identity))
             if kind == 3:
-                inverter = {"id": identity}
+                inverter: StandaloneInverter = {"id": identity}
                 if not topology_only:
                     model = model_for(node)
                     if model is None:

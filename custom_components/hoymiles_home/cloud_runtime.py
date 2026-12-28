@@ -1,6 +1,7 @@
 """In-memory account session and conservative shared request pacing."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -12,7 +13,7 @@ from .errors import HoymilesRateLimitError
 from .telemetry import number
 
 
-def retry_delay(value):
+def retry_delay(value: object) -> float:
     """Parse Retry-After without shortening a server-directed account pause."""
     delay = number(value)
     if delay is None and isinstance(value, str):
@@ -35,9 +36,9 @@ class AccountRuntime:
     this account; per-station poll intervals still apply independently.
     """
 
-    def __init__(self):
-        self.token = None
-        self.auth_dc = None
+    def __init__(self) -> None:
+        self.token: str | None = None
+        self.auth_dc: int | None = None
         self.installer_session = _AuthSession()
         self.enduser_session = _AuthSession()
         self.token_expires = datetime.min.replace(tzinfo=UTC)
@@ -48,11 +49,11 @@ class AccountRuntime:
         self._next_start = 0.0
         self._paused_until = 0.0
 
-    def pause(self, seconds):
+    def pause(self, seconds: float) -> None:
         self._paused_until = max(self._paused_until, monotonic() + seconds)
 
     @asynccontextmanager
-    async def request(self):
+    async def request(self) -> AsyncIterator[None]:
         async with self._requests:
             async with self._starts:
                 remaining = self._paused_until - monotonic()
@@ -75,10 +76,10 @@ class AccountRuntime:
 class AccountPool:
     """Reference-count sessions without putting credentials in dictionary keys."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._accounts: dict[str, _AccountRecord] = {}
 
-    def acquire(self, username, password):
+    def acquire(self, username: str, password: str) -> tuple[str, AccountRuntime]:
         key = hashlib.sha256(f"{username.casefold()}\0{password}".encode()).hexdigest()
         if key not in self._accounts:
             self._accounts[key] = _AccountRecord(AccountRuntime())
@@ -86,7 +87,7 @@ class AccountPool:
         record.references += 1
         return key, record.runtime
 
-    def release(self, key):
+    def release(self, key: str) -> None:
         record = self._accounts.get(key)
         if record is not None:
             record.references -= 1

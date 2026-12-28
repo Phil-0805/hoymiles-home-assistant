@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
 from argon2.low_level import Type, hash_secret_raw
 
-from .battery_telemetry import parse_battery_temperatures
+from .battery_telemetry import BatteryTemperature, parse_battery_temperatures
 from .device_settings import (
     device_address,
     parse_heating,
@@ -1052,7 +1052,9 @@ class HoymilesHomeClient:
             )
         )
 
-    async def async_battery_temperatures(self, station_id: int) -> dict:
+    async def async_battery_temperatures(
+        self, station_id: int
+    ) -> dict[str, BatteryTemperature]:
         """Read the battery device list used by the official topology display."""
         await self.async_ensure_login()
         response = await self._json(

@@ -7,16 +7,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 import re
-from typing import TYPE_CHECKING, Literal
+from typing import Any, Literal, Protocol
 
 from homeassistant.core import HomeAssistant
 
 from .cloud_json import decode_json, setting_integer
 from .const import STATION_INTERVAL
 from .errors import HoymilesError
-
-if TYPE_CHECKING:
-    from .api import HoymilesHomeClient
 
 type OperatingMode = Literal["on_grid", "off_grid", "bypass"]
 
@@ -37,6 +34,14 @@ class InverterTarget:
 
     identity: int
     serial: str
+
+
+class _InverterStatusClient(Protocol):
+    async def async_device_tree(self, station_id: int) -> list[dict[str, Any]]: ...
+
+    async def async_enduser_inverter_status(
+        self, station_id: int, target: InverterTarget
+    ) -> object: ...
 
 
 @dataclass(frozen=True)
@@ -118,7 +123,7 @@ class EnduserInverterStatusPoller:
     def __init__(
         self,
         hass: HomeAssistant,
-        client: HoymilesHomeClient,
+        client: _InverterStatusClient,
         station_id: int,
         timezone: tzinfo,
         active: Callable[[], bool],
