@@ -13,7 +13,10 @@ from homeassistant.const import UnitOfPower, UnitOfTemperature
 from homeassistant.helpers.entity_component import EntityComponent
 
 from custom_components.hoymiles_home.coordinator import HoymilesHomeCoordinator
-from custom_components.hoymiles_home.errors import HoymilesConnectionError
+from custom_components.hoymiles_home.errors import (
+    HoymilesConnectionError,
+    HoymilesDNSError,
+)
 from custom_components.hoymiles_home.module_polling import ModulePoller
 from custom_components.hoymiles_home.sensor import (
     HoymilesModuleSensor,
@@ -47,6 +50,68 @@ def snapshot(time, temperature=12.2):
             }
         }
     }
+
+
+async def test_home_chart_keeps_its_schedule_and_freshness_during_live_dns_failure(
+    hass, freezer
+):
+    freezer.move_to(f"{DAY} 10:00:00+00:00")
+    api = AsyncMock()
+    api.async_module_values.return_value = values("09:55")
+    api.async_live.side_effect = HoymilesDNSError()
+    coordinator = HoymilesHomeCoordinator(
+        hass, api, 123, station_timezone=ZoneInfo("UTC")
+    )
+    coordinator.update_interval = None
+    coordinator.device_tree = [dict(INVERTER, type=3)]
+    coordinator.inverters = [INVERTER]
+    coordinator.async_set_updated_data(
+        {"live": {"con": 1}, "live_available": True, "modules": {}}
+    )
+    sensor = HoymilesModuleSensor(
+        coordinator, ENTRY, INVERTER, 1, "power", "MODULE_POWER",
+        UnitOfPower.WATT, SensorDeviceClass.POWER,
+    )
+    poller = coordinator.module_polling
+    coordinator._start_module_read(datetime.now(UTC))
+    await poller.task
+    assert sensor.available
+
+    freezer.move_to(f"{DAY} 10:01:00+00:00")
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert coordinator.live_dns_failed
+    assert sensor.available
+    assert api.async_module_values.await_count == 4
+    api.async_station_realtime.assert_not_awaited()
+
+    freezer.move_to(f"{DAY} 10:05:00+00:00")
+    api.async_module_values.return_value = values("10:03", power=17)
+    await coordinator.async_refresh()
+    await poller.task
+    assert api.async_module_values.await_count == 8
+    assert sensor.available
+    assert sensor.native_value == 17
+
+    freezer.move_to(f"{DAY} 10:10:00+00:00")
+    api.async_module_values.side_effect = HoymilesDNSError()
+    await coordinator.async_refresh()
+    await poller.task
+    assert sensor.available
+    assert poller.diagnostics(99, [1])["pv_inputs"][0]["read_status"] == "dns_error"
+
+    freezer.move_to(f"{DAY} 10:15:00+00:00")
+    await coordinator.async_refresh()
+    await poller.task
+    assert not sensor.available
+    assert sensor.native_value == 17
+
+    freezer.move_to(f"{DAY} 10:20:00+00:00")
+    api.async_live.side_effect = HoymilesConnectionError("unrelated connection error")
+    await coordinator.async_refresh()
+    assert not coordinator.live_dns_failed
+    assert not sensor.available
+    assert api.async_module_values.await_count == 16
 
 
 async def test_reported_491_641_492_second_cycle_stays_available_in_real_ha(

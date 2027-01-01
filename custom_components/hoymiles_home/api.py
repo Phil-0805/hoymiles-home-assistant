@@ -13,7 +13,13 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, cast
 
-from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout
+from aiohttp import (
+    ClientConnectorDNSError,
+    ClientError,
+    ClientResponseError,
+    ClientSession,
+    ClientTimeout,
+)
 from argon2.low_level import Type, hash_secret_raw
 
 from .battery_telemetry import BatteryTemperature, parse_battery_temperatures
@@ -94,6 +100,7 @@ from .errors import (
     HoymilesError,
     HoymilesAuthError,
     HoymilesConnectionError,
+    HoymilesDNSError,
     HoymilesRateLimitError,
     HoymilesSettingsError,
     HoymilesTelemetryError,
@@ -427,6 +434,9 @@ class HoymilesHomeClient:
             if failure_reason(err) != "redirect_rejected":
                 self._cloud_report(stage, failure_reason(err))
             raise
+        except ClientConnectorDNSError:
+            self._cloud_report(stage, "dns_error")
+            raise HoymilesDNSError from None
         except (ClientError, TimeoutError, ValueError) as err:
             self._cloud_report(
                 stage, "timeout" if isinstance(err, TimeoutError) else "transport_error"
@@ -1267,6 +1277,9 @@ class HoymilesHomeClient:
             raise HoymilesConnectionError(
                 f"Chart request failed (HTTP {err.status})"
             ) from None
+        except ClientConnectorDNSError:
+            self._cloud_report(self._cloud_stage(url), "dns_error")
+            raise HoymilesDNSError from None
         except (ClientError, TimeoutError) as err:
             raise HoymilesConnectionError(
                 f"Hoymiles chart request failed ({type(err).__name__})"

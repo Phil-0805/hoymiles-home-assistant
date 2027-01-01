@@ -319,7 +319,10 @@ async def async_get_config_entry_diagnostics(
             "model_discovery_activity_attempts": min(
                 2, max(0, getattr(coordinator, "_model_retry_count", 0) - 2)
             ),
-            "live_available": data.get("live_available", bool(live)) is True,
+            "live_available": (
+                data.get("live_available", bool(live)) is True
+                and getattr(coordinator, "_live_unavailable_reason", None) != "dns_error"
+            ),
             "live_showing_last_confirmed": data.get("live_last_confirmed_at") is not None,
             "live_unavailable_reason": (
                 getattr(coordinator, "_live_unavailable_reason", None)
@@ -329,6 +332,7 @@ async def async_get_config_entry_diagnostics(
                     "live_no_measurements",
                     "invalid_live_data",
                     "live_poll_delayed",
+                    "dns_error",
                 }
                 else None
             ),

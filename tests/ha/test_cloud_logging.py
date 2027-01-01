@@ -5,13 +5,14 @@ from unittest.mock import AsyncMock, MagicMock
 import logging
 
 import pytest
-from aiohttp import ClientConnectionError, ClientResponseError
+from aiohttp import ClientConnectionError, ClientConnectorDNSError, ClientResponseError
 
 from custom_components.hoymiles_home.api import HoymilesHomeClient
 from custom_components.hoymiles_home.cloud_logging import log_failure, response_summary
 from custom_components.hoymiles_home.errors import (
     HoymilesAuthError,
     HoymilesConnectionError,
+    HoymilesDNSError,
     HoymilesRateLimitError,
 )
 
@@ -19,6 +20,7 @@ SECRET = "PRIVATE_ACCOUNT_TOKEN_SERIAL_PASSWORD_URL"
 MOBILE = "https://neapi.hoymiles.com/pvmc/api/0/station/get_sd_uri_c"
 WEB = "https://neapi.hoymiles.com/pvm/api/0/station/get_sd_uri"
 LIVE = "https://neapi.hoymiles.com/live?signature=" + SECRET
+MODULE = "https://neapi.hoymiles.com/pvmc/api/0/module_data/count_by_day_c"
 
 
 @pytest.fixture(autouse=True)
@@ -139,6 +141,25 @@ async def test_real_http_wrapper_logs_fixed_transport_reason(failure, reason, ca
         await api._json(MOBILE, {"sid": 123})
     assert f"stage=live_uri_mobile reason={reason}" in caplog.text
     assert SECRET not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "method,url,stage",
+    [("_json", MOBILE, "live_uri_mobile"), ("_async_binary_data", MODULE, "module_chart")],
+)
+async def test_dns_errors_are_classified_without_logging_host_or_resolver_text(
+    method, url, stage, caplog
+):
+    api = HoymilesHomeClient(MagicMock(), SECRET, SECRET)
+    key = MagicMock(host=SECRET)
+    api._session.post.return_value.__aenter__.side_effect = ClientConnectorDNSError(
+        key, OSError(8, SECRET)
+    )
+    with pytest.raises(HoymilesDNSError) as exc_info:
+        await getattr(api, method)(url, {"sid": 123})
+    assert f"stage={stage} reason=dns_error" in caplog.text
+    assert SECRET not in caplog.text
+    assert SECRET not in str(exc_info.value)
 
 
 async def test_real_http_wrapper_logs_numeric_http_status_only(caplog):
