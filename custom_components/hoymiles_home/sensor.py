@@ -905,7 +905,7 @@ class HoymilesModuleSensor(HoymilesEntity, SensorEntity):
     def available(self) -> bool:
         data = self.coordinator.data or {}
         return (
-            super().available
+            (super().available or self.coordinator.live_dns_failed)
             and self._inverter_id not in data.get("retired_inverter_ids", ())
             and (
                 live_connected(data.get("live", {}))
@@ -969,7 +969,7 @@ class HoymilesInverterDetailSensor(HoymilesEntity, SensorEntity):
     def available(self) -> bool:
         data = self.coordinator.data or {}
         return (
-            super().available
+            (super().available or self.coordinator.live_dns_failed)
             and self._inverter_id not in data.get("retired_inverter_ids", ())
             and live_connected(data.get("live", {}))
             and self.coordinator.module_polling.detail_is_fresh(

@@ -15,6 +15,13 @@ class HoymilesConnectionError(HoymilesError):
     """Connection or response error."""
 
 
+class HoymilesDNSError(HoymilesConnectionError):
+    """The HTTP client could not resolve a hostname."""
+
+    def __init__(self) -> None:
+        super().__init__("Hoymiles hostname resolution failed")
+
+
 SETTINGS_ERROR_REASONS = frozenset(
     {
         "invalid_cutoffs",
@@ -121,6 +128,7 @@ TELEMETRY_READ_REASONS = frozenset(
         "authentication",
         "rate_limited",
         "timeout",
+        "dns_error",
         "invalid_protobuf",
         "empty_axis",
         "oversized_axis",

@@ -16,7 +16,12 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import HoymilesHomeClient, microinverters
-from .errors import HoymilesAuthError, HoymilesConnectionError, HoymilesRateLimitError
+from .errors import (
+    HoymilesAuthError,
+    HoymilesConnectionError,
+    HoymilesDNSError,
+    HoymilesRateLimitError,
+)
 from .battery_telemetry import BatteryTelemetryPoller
 from .live_payload import LiveDelay
 from .device_settings import DeviceSettings, read_retry_delay
@@ -458,6 +463,13 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def module_is_fresh(self, inverter_id: int, port: int, quota: str | None = None) -> bool:
         return self.module_polling.is_fresh(inverter_id, port, quota)
+
+    @property
+    def live_dns_failed(self) -> bool:
+        return (
+            self._live_unavailable_reason == "dns_error"
+            and self.module_polling.station_id == self.station_id
+        )
 
     def station_is_fresh(self, key: str) -> bool:
         """Expire cloud totals without carrying a prior local day/month/year."""
@@ -1005,10 +1017,17 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.device_settings.start()
         self.cutoff_settings.start()
         self.output_settings.start()
-        if now - self._modules_updated >= MODULE_INTERVAL:
+        self._start_module_read(now)
+
+    def _start_module_read(self, now: datetime) -> None:
+        if (
+            self.home_features
+            and not self._stopped
+            and self.inverters
+            and now - self._modules_updated >= MODULE_INTERVAL
+        ):
             self._modules_updated = now
-            if self.home_features:
-                self.module_polling.start(self.inverters)
+            self.module_polling.start(self.inverters)
 
     def _schedule_live_poll(
         self, now: datetime, milliseconds: int | float, *, pending: bool
@@ -1043,6 +1062,17 @@ class HoymilesHomeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._live_unavailable_reason = None
                 try:
                     result = await self.client.async_live(self.station_id)
+                except HoymilesDNSError:
+                    self._live_unavailable_reason = "dns_error"
+                    # The chart API has its own address. Keep the existing
+                    # cadence for an established station even if Live fails.
+                    if (
+                        self.data is not None
+                        and self.device_tree
+                        and self.live_dns_failed
+                    ):
+                        self._start_module_read(datetime.now(UTC))
+                    raise
                 except CloudDiagnosticError as err:
                     # An absent server address is not usable offline telemetry.
                     # Validate the station independently before accepting partial setup.

@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from .errors import (
     HoymilesAuthError,
     HoymilesConnectionError,
+    HoymilesDNSError,
     HoymilesRateLimitError,
     TELEMETRY_READ_REASONS,
 )
@@ -107,6 +108,8 @@ class ModulePoller:
             return "authentication"
         if isinstance(error, HoymilesRateLimitError):
             return "rate_limited"
+        if isinstance(error, HoymilesDNSError):
+            return "dns_error"
         if isinstance(error, TimeoutError):
             return "timeout"
         reason = getattr(error, "reason", None)
